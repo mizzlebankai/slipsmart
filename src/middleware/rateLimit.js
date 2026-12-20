@@ -122,7 +122,14 @@ async function connectRateLimitStore() {
   if (process.env.VERCEL && !redisClient) {
     throw new Error('REDIS_URL is required on Vercel so rate limits are shared across serverless instances.');
   }
-  if (redisClient && !redisClient.isOpen) await redisClient.connect();
+  if (redisClient && !redisClient.isOpen) {
+    try {
+      await redisClient.connect();
+    } catch {
+      // Redis unavailable — fall back to in-memory rate limiting.
+      redisClient?.quit?.();
+    }
+  }
 }
 
 async function closeRateLimitStore() {

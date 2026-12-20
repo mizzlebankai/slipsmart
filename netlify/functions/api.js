@@ -2,8 +2,18 @@ const { PassThrough } = require('stream');
 const { parse } = require('url');
 const app = require('../../server');
 
+// Prevent unhandled errors from crashing the Lambda process
+process.on('unhandledRejection', (err) => {
+  console.error('[unhandledRejection]', err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err);
+});
+
 exports.handler = async (event, context) => {
-  return new Promise((resolve) => {
+  let resolved = false;
+
+  try {
     const { rawPath, httpMethod: method, headers, queryStringParameters, body, isBase64Encoded } = event;
 
     const url = parse(`http://localhost${rawPath}`, true);
@@ -39,7 +49,6 @@ exports.handler = async (event, context) => {
       res.emit('end');
     };
 
-    let resolved = false;
     res.on('data', (chunk) => chunks.push(chunk));
     res.on('end', () => {
       if (resolved) return;
@@ -56,14 +65,22 @@ exports.handler = async (event, context) => {
     });
 
     app(req, res, (err) => {
-      if (err && !resolved) {
-        resolved = true;
-        resolve({
-          statusCode: err.status || 500,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ error: err.message || 'Something went wrong.' }),
-        });
-      }
+      if (resolved) return;
+      resolved = true;
+      resolve({
+        statusCode: err ? (err.status || 500) : 500,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ error: err ? (err.message || 'Something went wrong.') : 'Something went wrong.' }),
+      });
     });
-  });
+  } catch (err) {
+    if (!resolved) {
+      resolved = true;
+      resolve({
+        statusCode: 500,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ error: err.message || 'Something went wrong.' }),
+      });
+    }
+  }
 };
