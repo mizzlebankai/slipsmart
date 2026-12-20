@@ -47,10 +47,50 @@ async function getUserProfile(uid) {
   return snapshot.exists ? snapshot.data() : null;
 }
 
+async function getUserByEmail(email) {
+  initialize();
+  if (!app) throw new Error('Firebase authentication is not configured.');
+  try {
+    return await admin.auth(app).getUserByEmail(email);
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') return null;
+    throw err;
+  }
+}
+
 async function createUserProfile(uid, data) {
   initialize();
   if (!firestore) return;
   await firestore.collection(USERS_COLLECTION).doc(uid).set(data, { merge: true });
 }
 
-module.exports = { isConfigured, clientConfig, verifyIdToken, getUserProfile, createUserProfile };
+async function createUserInvite(email, name) {
+  initialize();
+  if (!app) throw new Error('Firebase authentication is not configured.');
+  const auth = admin.auth(app);
+  const user = await auth.createUser({ email, displayName: name, emailVerified: false });
+  try {
+    const passwordResetLink = await auth.generatePasswordResetLink(email);
+    return { uid: user.uid, passwordResetLink };
+  } catch (err) {
+    await auth.deleteUser(user.uid);
+    throw err;
+  }
+}
+
+async function deleteUser(uid) {
+  initialize();
+  if (!app) throw new Error('Firebase authentication is not configured.');
+  await admin.auth(app).deleteUser(uid);
+}
+
+module.exports = {
+  isConfigured,
+  clientConfig,
+  verifyIdToken,
+  getUserProfile,
+  getUserByEmail,
+  createUserProfile,
+  createUserInvite,
+  deleteUser,
+};

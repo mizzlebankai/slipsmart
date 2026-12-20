@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Superadmin · SlipSmart</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/css/style.css" rel="stylesheet">
+</head>
+<body data-page="superadmin">
+  <main class="container py-4">
+    <div id="superadmin-denied" class="alert alert-danger d-none">
+      <i class="bi bi-shield-lock"></i> Superadmin access required.
+    </div>
+
+    <div id="superadmin-app" class="d-none">
+      <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-4">
+        <div>
+          <h2 class="mb-1">Platform overview</h2>
+          <p class="text-secondary mb-0">Manage tenants, monitor platform activity, and review audit events.</p>
+        </div>
+        <button class="btn btn-success" type="button" data-bs-toggle="modal" data-bs-target="#create-tenant-modal">
+          <i class="bi bi-plus-lg"></i> Create tenant
+        </button>
+      </div>
+
+      <div id="superadmin-error" class="alert alert-danger d-none" role="alert"></div>
+      <div id="superadmin-notice" class="alert alert-success d-none" role="status"></div>
+
+      <section class="row g-3 mb-4" aria-label="Platform key performance indicators">
+        <div class="col-6 col-xl-3">
+          <div class="card h-100"><div class="card-body">
+            <div class="small text-secondary">Total tenants</div>
+            <div class="fs-3 fw-bold" id="kpi-tenants">—</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+          <div class="card h-100"><div class="card-body">
+            <div class="small text-secondary">Total revenue</div>
+            <div class="fs-3 fw-bold" id="kpi-revenue">—</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+          <div class="card h-100"><div class="card-body">
+            <div class="small text-secondary">AI credits used</div>
+            <div class="fs-3 fw-bold" id="kpi-ai-credits">—</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+          <div class="card h-100"><div class="card-body">
+            <div class="small text-secondary">Active users</div>
+            <div class="fs-3 fw-bold" id="kpi-active-users">—</div>
+          </div></div>
+        </div>
+      </section>
+
+      <ul class="nav nav-tabs mb-3" id="superadmin-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" id="tenants-tab" data-bs-toggle="tab" data-bs-target="#tenants-panel" type="button" role="tab" aria-controls="tenants-panel" aria-selected="true">Tenants</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="audit-tab" data-bs-toggle="tab" data-bs-target="#audit-panel" type="button" role="tab" aria-controls="audit-panel" aria-selected="false">Audit log</button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="providers-tab" data-bs-toggle="tab" data-bs-target="#providers-panel" type="button" role="tab" aria-controls="providers-panel" aria-selected="false">Providers</button>
+        </li>
+      </ul>
+
+      <div class="tab-content">
+        <section class="tab-pane fade show active" id="tenants-panel" role="tabpanel" aria-labelledby="tenants-tab" tabindex="0">
+          <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <span><i class="bi bi-buildings text-success"></i> Tenants</span>
+              <button class="btn btn-sm btn-outline-light" id="refresh-tenants" type="button"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead>
+                  <tr><th>Name</th><th>Slug</th><th>Owner</th><th>Users</th><th>Sales</th><th>AI usage</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="tenants-rows">
+                  <tr><td colspan="8" class="text-secondary p-3">Loading tenants…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-pane fade" id="audit-panel" role="tabpanel" aria-labelledby="audit-tab" tabindex="0">
+          <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <span><i class="bi bi-journal-text text-success"></i> Audit log</span>
+              <button class="btn btn-sm btn-outline-light" id="refresh-audit" type="button"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Time</th><th>Actor</th><th>Tenant</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+                <tbody id="audit-rows"><tr><td colspan="6" class="text-secondary p-3">Open this tab to load audit events.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="card-footer d-flex justify-content-between align-items-center">
+              <span class="small text-secondary" id="audit-page-label"></span>
+              <div class="btn-group btn-group-sm">
+                <button class="btn btn-outline-light" id="audit-prev" type="button">Previous</button>
+                <button class="btn btn-outline-light" id="audit-next" type="button">Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-pane fade" id="providers-panel" role="tabpanel" aria-labelledby="providers-tab" tabindex="0">
+          <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <span><i class="bi bi-activity text-success"></i> Provider health</span>
+              <button class="btn btn-sm btn-outline-light" id="refresh-providers" type="button"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+            </div>
+            <div class="card-body d-flex gap-2 flex-wrap" id="provider-health">
+              <span class="text-secondary">Open this tab to load provider health.</span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <span><i class="bi bi-bar-chart-line text-success"></i> Daily provider usage</span>
+              <div class="d-flex align-items-center gap-2">
+                <label class="small text-secondary" for="providers-date">Date</label>
+                <input class="form-control form-control-sm" id="providers-date" type="date">
+                <button class="btn btn-sm btn-outline-light" id="load-provider-usage" type="button">Load</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead><tr><th>Provider</th><th>Scope / tenant</th><th>Requests</th><th>Errors</th><th>Daily limit / enabled</th><th>Last error</th></tr></thead>
+                <tbody id="provider-usage-rows"><tr><td colspan="6" class="text-secondary p-3">Open this tab to load provider usage.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="modal fade" id="create-tenant-modal" tabindex="-1" aria-labelledby="create-tenant-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form id="create-tenant-form">
+          <div class="modal-header">
+            <h5 class="modal-title" id="create-tenant-title">Create tenant</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div id="create-tenant-result" class="alert alert-success d-none" role="status"></div>
+            <div class="mb-3">
+              <label class="form-label" for="tenant-name">Tenant name</label>
+              <input class="form-control" id="tenant-name" name="name" required maxlength="120">
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="tenant-slug">Slug</label>
+              <input class="form-control" id="tenant-slug" name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off">
+              <div class="form-text">Lowercase letters, numbers, and single hyphens.</div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="owner-email">Owner email</label>
+              <input type="email" class="form-control" id="owner-email" name="owner_email" required>
+            </div>
+            <div>
+              <label class="form-label" for="owner-name">Owner name</label>
+              <input class="form-control" id="owner-name" name="owner_name" required maxlength="120">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancel</button>
+            <button class="btn btn-success" id="create-tenant-submit" type="submit">Create tenant</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="offcanvas offcanvas-end" tabindex="-1" id="tenant-drawer" aria-labelledby="tenant-drawer-title">
+    <div class="offcanvas-header">
+      <div>
+        <h5 class="offcanvas-title" id="tenant-drawer-title">Tenant details</h5>
+        <div class="small text-secondary" id="tenant-drawer-subtitle"></div>
+      </div>
+      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+      <div id="tenant-drawer-error" class="alert alert-danger d-none" role="alert"></div>
+      <div class="mb-4">
+        <h6>AI usage</h6>
+        <div id="tenant-ai-usage" class="small text-secondary">Loading…</div>
+        <div class="border rounded mt-2 p-3 text-secondary small text-center" aria-label="AI usage chart placeholder">
+          <i class="bi bi-bar-chart-line fs-4 d-block mb-1"></i>
+          AI usage chart placeholder
+        </div>
+      </div>
+      <div class="mb-4">
+        <h6>Branding editor</h6>
+        <form id="tenant-branding-form">
+          <div class="mb-2">
+            <label class="form-label small" for="branding-name">Brand name</label>
+            <input class="form-control form-control-sm" id="branding-name" maxlength="120">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small" for="branding-primary">Primary color</label>
+            <input class="form-control form-control-sm" id="branding-primary" type="color" value="#39e58c">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small" for="branding-logo">Logo URL</label>
+            <input class="form-control form-control-sm" id="branding-logo" type="url" placeholder="https://…">
+          </div>
+          <button class="btn btn-sm btn-success" id="save-branding" type="submit">Save branding</button>
+        </form>
+      </div>
+      <div>
+        <h6>Transactions ledger</h6>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle">
+            <thead><tr><th>Type</th><th>Amount</th><th>Time</th></tr></thead>
+            <tbody id="tenant-transactions"><tr><td colspan="3" class="text-secondary">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="small text-secondary" id="transactions-page-label"></span>
+          <div class="btn-group btn-group-sm">
+            <button class="btn btn-outline-light" id="transactions-prev" type="button">Previous</button>
+            <button class="btn btn-outline-light" id="transactions-next" type="button">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="allocate-credits-modal" tabindex="-1" aria-labelledby="allocate-credits-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content">
+        <form id="allocate-credits-form">
+          <div class="modal-header">
+            <h5 class="modal-title" id="allocate-credits-title">Allocate AI credits</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="small text-secondary" id="allocate-credits-tenant"></p>
+            <label class="form-label" for="allocate-credits-amount">Credits</label>
+            <input class="form-control" id="allocate-credits-amount" type="number" min="1" step="1" required>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancel</button>
+            <button class="btn btn-success" id="allocate-credits-submit" type="submit">Allocate</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/app.js"></script>
+  <script src="/js/superadmin.js"></script>
+</body>
+</html>

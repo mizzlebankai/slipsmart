@@ -2,7 +2,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await SS.init();
 
   const params = new URLSearchParams(location.search);
-  const next = params.get('next') || '/';
+  const next = SS.tenantUrl(params.get('next') || '/');
 
   if (SS.me) {
     location.href = next;

@@ -82,6 +82,7 @@ body > main {
 
 .ss-nav .navbar-brand { letter-spacing: -0.02em; }
 .ss-nav .navbar-brand i { color: var(--ss-cyan) !important; }
+.ss-brand-logo img { height: 1.4em; max-width: 8rem; object-fit: contain; vertical-align: middle; }
 
 .ss-nav .nav-link:hover,
 .ss-nav .nav-link.active {
@@ -345,6 +346,11 @@ body > main {
 .modal-header,
 .modal-footer {
   border-color: var(--ss-border);
+}
+
+.offcanvas {
+  background: var(--ss-surface);
+  color: var(--ss-text);
 }
 
 .dropdown-menu {

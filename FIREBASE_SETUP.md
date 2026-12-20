@@ -13,7 +13,7 @@
 
 The browser only receives the Firebase web config. The Admin SDK credential must remain server-side and must never be placed in `public/`.
 
-The server continues to keep purchases, AI credits, slips, and AI generations in SQLite. Firebase UID links those records to the Firebase account. Only authenticated users can buy slips or credits/use AI, and only users with the server-verified admin role can create or edit slips.
+Purchases, AI credits, slips, and AI generations are stored in SQLite for local development and tests, or in Supabase Postgres when `DATABASE_URL` is configured. Firebase UID links those records to the Firebase account. Only authenticated users can buy slips or credits/use AI, and only users with the server-verified admin role can create or edit slips.
 
 This app uses the separate top-level `slipsmart_users` collection so it can share the same Firebase project/database with another application without using or modifying that application's `admissions_applications` data.
 

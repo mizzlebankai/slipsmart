@@ -1,20 +1,157 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function olistarUser() {
+      return get(/databases/$(database)/documents/olistar_users/$(request.auth.uid)).data;
+    }
+
+    function isOlistarAdmin() {
+      return signedIn() && (
+        (request.auth.token.email != null &&
+         request.auth.token.email.lower() in [
+           "mizzlebankai@gmail.com"
+         ]) ||
+        (exists(/databases/$(database)/documents/olistar_users/$(request.auth.uid)) &&
+         olistarUser().role == "admin")
+      );
+    }
+
+    function isOlistarTeacher() {
+      return signedIn() && (
+        exists(/databases/$(database)/documents/olistar_users/$(request.auth.uid)) &&
+        (olistarUser().role == "teacher" || olistarUser().role == "staff")
+      );
+    }
+
+    function isOwnStudent(id) {
+      return signedIn() && exists(/databases/$(database)/documents/olistar_users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/olistar_users/$(request.auth.uid)).data.studentId == id;
+    }
+
+    // Existing Olistar public-site collection.
+    match /applications/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isOlistarAdmin();
+    }
+
+    // Olistar admissions.
+    match /admissions_applications/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isOlistarAdmin();
+    }
+
+    // SlipSmart client profiles. Server Admin SDK writes bypass these client rules.
     match /slipsmart_users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
         && request.auth.uid == userId
-        && request.resource.data.role == 'user';
-      allow update: if request.auth != null
+        && request.resource.data.role == "user";
+      allow update: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.role == resource.data.role;
       allow delete: if false;
     }
 
-    match /{document=**} {
-      allow read, write: if false;
+    // Olistar Login Index (maps student code / school email to auth email for login).
+    match /olistar_login_index/{identifier} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isOlistarAdmin();
+    }
+
+    // Olistar SMS collections.
+    match /olistar_users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOlistarAdmin());
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_students/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isOlistarAdmin();
+      allow update: if isOlistarAdmin() || (isOwnStudent(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["accountStatus", "verifiedAt"]));
+    }
+
+    match /olistar_teachers/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_classes/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_subjects/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_attendance/{id} {
+      allow read: if signedIn();
+      allow create, update: if isOlistarAdmin() || isOlistarTeacher();
+      allow delete: if isOlistarAdmin();
+    }
+
+    match /olistar_grades/{id} {
+      allow read: if signedIn();
+      allow create, update: if isOlistarAdmin() || isOlistarTeacher();
+      allow delete: if isOlistarAdmin();
+    }
+
+    match /olistar_fees/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_timetable/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_announcements/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    // Olistar public website content.
+    match /olistar_website_news/{itemId} {
+      allow read: if isOlistarAdmin() || resource.data.published == true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_events/{itemId} {
+      allow read: if isOlistarAdmin() || resource.data.published == true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_gallery/{itemId} {
+      allow read: if isOlistarAdmin() || resource.data.published == true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_divisions/{divisionId} {
+      allow read: if true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_leaders/{profileId} {
+      allow read: if true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_heroes/{heroId} {
+      allow read: if true;
+      allow create, update, delete: if isOlistarAdmin();
+    }
+
+    match /olistar_website_media/{mediaId} {
+      allow read, create, update, delete: if isOlistarAdmin();
     }
   }
 }

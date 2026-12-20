@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function pickFile(file) {
     if (!/^image\//.test(file.type)) return SS.toast('Please choose an image file.', 'danger');
-    if (file.size > 10 * 1024 * 1024) return SS.toast('Image is larger than 10 MB.', 'danger');
+    if (file.size > 1 * 1024 * 1024) return SS.toast('Image is larger than 1 MB.', 'danger');
     selectedFile = file;
     preview.src = URL.createObjectURL(file);
     previewWrap.classList.remove('d-none');

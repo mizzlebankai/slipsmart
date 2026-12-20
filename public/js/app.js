@@ -2,8 +2,61 @@
 window.SS = (() => {
   let me = null;
   let config = null;
+  let branding = null;
   let firebaseReady = false;
+  let impersonationToken = sessionStorage.getItem('slipsmart-impersonation-token') || '';
   let theme = localStorage.getItem('slipsmart-theme') || 'dark';
+  const tenantPathSlug = (() => {
+    const match = window.location.pathname.match(/^\/t\/([^/]+)(?:\/|$)/);
+    if (!match) return '';
+    try {
+      return decodeURIComponent(match[1]).toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
+  let tenantSelector = (() => {
+    if (tenantPathSlug) {
+      sessionStorage.setItem('slipsmart-tenant', tenantPathSlug);
+      return tenantPathSlug;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const queryTenant = params.get('tenant');
+    if (queryTenant?.trim()) {
+      sessionStorage.setItem('slipsmart-tenant', queryTenant.trim());
+      return queryTenant.trim();
+    }
+
+    const hostname = window.location.hostname.toLowerCase();
+    if (hostname.endsWith('.localhost')) return hostname.slice(0, -'.localhost'.length).split('.')[0];
+    const labels = hostname.split('.');
+    if (labels.length > 2 && labels[0] !== 'www') {
+      sessionStorage.setItem('slipsmart-tenant', labels[0]);
+      return labels[0];
+    }
+    return sessionStorage.getItem('slipsmart-tenant') || '';
+  })();
+
+  function isDevelopmentHost() {
+    const hostname = window.location.hostname.toLowerCase();
+    return config?.environment === 'development'
+      || hostname === 'localhost'
+      || hostname.endsWith('.localhost')
+      || hostname === '127.0.0.1'
+      || hostname.endsWith('.test')
+      || hostname.endsWith('.local');
+  }
+
+  function clearImpersonation() {
+    impersonationToken = '';
+    sessionStorage.removeItem('slipsmart-impersonation-token');
+    const previousTenant = sessionStorage.getItem('slipsmart-previous-tenant');
+    if (previousTenant !== null) {
+      tenantSelector = previousTenant;
+      sessionStorage.setItem('slipsmart-tenant', previousTenant);
+      sessionStorage.removeItem('slipsmart-previous-tenant');
+    }
+  }
 
   function applyTheme(nextTheme) {
     theme = nextTheme === 'light' ? 'light' : 'dark';
@@ -12,6 +65,41 @@ window.SS = (() => {
   }
 
   applyTheme(theme);
+
+  function applyBranding(branding) {
+    if (typeof branding === 'string') {
+      try {
+        branding = JSON.parse(branding);
+      } catch {
+        return;
+      }
+    }
+    if (!branding || typeof branding !== 'object' || Array.isArray(branding)) return;
+    const primary = branding.primaryColor || branding.primary_color || branding.primary;
+    if (typeof primary === 'string' && CSS.supports('color', primary)) {
+      document.documentElement.style.setProperty('--ss-primary', primary);
+      document.documentElement.style.setProperty('--ss-accent', primary);
+    }
+
+    const brandName = branding.name || branding.siteName || branding.site_name;
+    const logoUrl = branding.logoUrl || branding.logo_url || branding.logo;
+    if (typeof brandName === 'string' && brandName.trim()) {
+      document.querySelectorAll('[data-ss-brand-name]').forEach((el) => {
+        el.textContent = brandName.trim();
+      });
+    }
+    if (typeof logoUrl === 'string' && logoUrl.trim()) {
+      const safeLogoUrl = logoUrl.trim();
+      if (!/^(https?:\/\/|\/(?!\/))/.test(safeLogoUrl)) return;
+      document.querySelectorAll('[data-ss-brand-logo]').forEach((el) => {
+        const image = document.createElement('img');
+        image.src = safeLogoUrl;
+        image.alt = brandName || 'Logo';
+        image.className = 'ss-brand-logo';
+        el.replaceChildren(image);
+      });
+    }
+  }
 
   async function initFirebase(cfg) {
     if (!cfg.firebaseConfigured) return;
@@ -39,6 +127,12 @@ window.SS = (() => {
 
   async function api(path, { method = 'GET', body, form } = {}) {
     const opts = { method, headers: {}, credentials: 'same-origin' };
+    if (tenantSelector && (isDevelopmentHost() || tenantPathSlug)) {
+      opts.headers['X-Tenant-ID'] = tenantSelector;
+    }
+    if (impersonationToken && !path.startsWith('/api/superadmin/')) {
+      opts.headers['X-Impersonate-Tenant'] = impersonationToken;
+    }
     if (firebaseReady && window.firebaseAuth.currentUser) {
       opts.headers.Authorization = `Bearer ${await window.firebaseAuth.currentUser.getIdToken()}`;
     }
@@ -51,10 +145,22 @@ window.SS = (() => {
     let data = null;
     try { data = await res.json(); } catch { /* non-JSON response */ }
     if (!res.ok) {
+      if (opts.headers['X-Impersonate-Tenant'] && [401, 403].includes(res.status)) {
+        clearImpersonation();
+        renderNav();
+      }
       if (res.status === 401 && firebaseReady && window.firebaseAuth.currentUser) {
         await window.firebaseAuth.signOut();
       }
       throw new Error((data && data.error) || `Request failed (${res.status})`);
+    }
+    if (path.match(/^\/api\/superadmin\/tenants\/[^/]+\/impersonate$/) && data?.impersonationToken) {
+      if (!impersonationToken) {
+        sessionStorage.setItem('slipsmart-previous-tenant', tenantSelector);
+      }
+      impersonationToken = data.impersonationToken;
+      sessionStorage.setItem('slipsmart-impersonation-token', impersonationToken);
+      renderNav();
     }
     return data;
   }
@@ -63,6 +169,34 @@ window.SS = (() => {
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const ghs = (n) => `₵${Number(n || 0).toFixed(2)}`;
+
+  function tenantUrl(path) {
+    if (!tenantPathSlug) return path;
+    const url = new URL(path, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname.startsWith('/t/')) return path;
+    return `/t/${encodeURIComponent(tenantPathSlug)}${url.pathname === '/' ? '/' : url.pathname}${url.search}${url.hash}`;
+  }
+
+  function rewriteTenantLinks(root = document) {
+    if (!tenantPathSlug) return;
+    const anchors = root.matches?.('a[href^="/"]')
+      ? [root, ...root.querySelectorAll('a[href^="/"]')]
+      : root.querySelectorAll?.('a[href^="/"]') || [];
+    anchors.forEach((anchor) => {
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('/t/') || /^\/(?:api|js|css|assets)\//.test(href)) return;
+      anchor.setAttribute('href', tenantUrl(href));
+    });
+  }
+
+  rewriteTenantLinks();
+  if (tenantPathSlug && document.body) {
+    new MutationObserver((records) => {
+      records.forEach((record) => record.addedNodes.forEach((node) => {
+        if (node.nodeType === Node.ELEMENT_NODE) rewriteTenantLinks(node);
+      }));
+    }).observe(document.body, { childList: true, subtree: true });
+  }
 
   const fmtTime = (iso) =>
     iso
@@ -90,38 +224,45 @@ window.SS = (() => {
   function renderNav() {
     const page = document.body.dataset.page || '';
     document.querySelector('nav.ss-nav')?.remove();
+    document.querySelector('.ss-impersonation-banner')?.remove();
     const link = (href, label, key) =>
-      `<li class="nav-item"><a class="nav-link ${page === key ? 'active' : ''}" href="${href}">${label}</a></li>`;
-    const adminNavLink = me?.is_admin ? link('/admin.html', 'Admin', 'admin') : '';
+      `<li class="nav-item"><a class="nav-link ${page === key ? 'active' : ''}" href="${tenantUrl(href)}">${label}</a></li>`;
+    const isSuperadmin = me?.role === 'superadmin';
+    const isSubadmin = me?.role === 'subadmin';
+    const hasAdminAccess = Boolean(me && (me.is_admin || isSuperadmin || isSubadmin));
+    const adminNavLink = hasAdminAccess ? link('/admin.html', 'Admin', 'admin') : '';
+    const superadminNavLink = isSuperadmin ? link('/superadmin.html', 'Superadmin', 'superadmin') : '';
 
     let right;
     if (me) {
       const credits = me.ai_credits > 0
         ? `<span class="badge rounded-pill text-bg-success me-2" title="AI credits"><i class="bi bi-stars"></i> ${me.ai_credits}</span>`
         : '';
-      const admin = me.is_admin ? '<li><a class="dropdown-item" href="/admin.html"><i class="bi bi-speedometer2"></i> Admin</a></li>' : '';
+      const admin = hasAdminAccess ? `<li><a class="dropdown-item" href="${tenantUrl('/admin.html')}"><i class="bi bi-speedometer2"></i> Admin</a></li>` : '';
+      const superadmin = isSuperadmin ? `<li><a class="dropdown-item" href="${tenantUrl('/superadmin.html')}"><i class="bi bi-shield-lock"></i> Superadmin</a></li>` : '';
       right = `${credits}
         <div class="dropdown">
           <a class="btn btn-outline-light btn-sm dropdown-toggle" href="#" data-bs-toggle="dropdown">
             <i class="bi bi-person-circle"></i> ${esc(me.name.split(' ')[0])}
           </a>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="/account.html"><i class="bi bi-bag"></i> My purchases</a></li>
+            <li><a class="dropdown-item" href="${tenantUrl('/account.html')}"><i class="bi bi-bag"></i> My purchases</a></li>
             ${admin}
+            ${superadmin}
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item" href="#" id="ss-logout"><i class="bi bi-box-arrow-right"></i> Log out</a></li>
           </ul>
         </div>`;
     } else {
-      right = `<a href="/login.html" class="btn btn-outline-light btn-sm me-2">Log in</a>
-               <a href="/register.html" class="btn btn-success btn-sm">Sign up</a>`;
+      right = `<a href="${tenantUrl('/login.html')}" class="btn btn-outline-light btn-sm me-2">Log in</a>
+               <a href="${tenantUrl('/register.html')}" class="btn btn-success btn-sm">Sign up</a>`;
     }
 
     const nav = document.createElement('nav');
     nav.className = 'navbar navbar-expand-lg navbar-dark ss-nav sticky-top';
     nav.innerHTML = `
       <div class="container">
-        <a class="navbar-brand fw-bold" href="/"><i class="bi bi-ticket-perforated-fill text-success"></i> SlipSmart</a>
+        <a class="navbar-brand fw-bold" href="${tenantUrl('/')}"><span data-ss-brand-logo><i class="bi bi-ticket-perforated-fill text-success"></i></span> <span data-ss-brand-name>SlipSmart</span></a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#ssNav" aria-controls="ssNav" aria-expanded="false" aria-label="Toggle navigation"><i class="bi bi-list"></i></button>
         <div class="collapse navbar-collapse" id="ssNav">
           <ul class="navbar-nav me-auto">
@@ -130,6 +271,7 @@ window.SS = (() => {
             ${link('/slips.html', 'Slips', 'slips')}
             ${link('/ai-odds.html', 'AI Odds', 'ai')}
             ${adminNavLink}
+            ${superadminNavLink}
           </ul>
           <div class="d-flex align-items-center gap-1">
             <button class="btn btn-sm ss-theme-toggle" id="ss-theme-toggle" type="button" title="Switch theme" aria-label="Switch theme">
@@ -140,6 +282,18 @@ window.SS = (() => {
         </div>
       </div>`;
     document.body.prepend(nav);
+    applyBranding(me?.branding_json || branding);
+
+    if (impersonationToken) {
+      const banner = document.createElement('div');
+      banner.className = 'ss-impersonation-banner alert alert-warning d-flex justify-content-center align-items-center gap-3 rounded-0 mb-0';
+      banner.setAttribute('role', 'status');
+      banner.innerHTML = '<span><i class="bi bi-person-bounding-box"></i> Impersonation is active</span><button class="btn btn-sm btn-outline-dark" id="ss-exit-impersonation" type="button">Exit impersonation</button>';
+      nav.after(banner);
+      document.getElementById('ss-exit-impersonation').addEventListener('click', async () => {
+        await stopImpersonating();
+      });
+    }
 
     document.getElementById('ss-theme-toggle').addEventListener('click', () => {
       applyTheme(theme === 'dark' ? 'light' : 'dark');
@@ -150,9 +304,10 @@ window.SS = (() => {
     if (logout) {
       logout.addEventListener('click', async (e) => {
         e.preventDefault();
+        clearImpersonation();
         if (firebaseReady && window.firebaseAuth.currentUser) await window.firebaseAuth.signOut();
         await api('/api/auth/logout', { method: 'POST' });
-        location.href = '/';
+        location.href = tenantUrl('/');
       });
     }
   }
@@ -164,33 +319,43 @@ window.SS = (() => {
       <div class="container py-4">
         <div class="row">
           <div class="col-lg-6 mb-3">
-            <h6 class="fw-bold"><i class="bi bi-ticket-perforated-fill text-success"></i> SlipSmart</h6>
+            <h6 class="fw-bold"><span data-ss-brand-logo><i class="bi bi-ticket-perforated-fill text-success"></i></span> <span data-ss-brand-name>SlipSmart</span></h6>
             <p class="small mb-1">Expert betting slips and AI-generated odds from any match screenshot.</p>
             <p class="small text-secondary mb-0">Odds and slips are analysis, not guarantees. Bet responsibly.</p>
           </div>
           <div class="col-lg-6 mb-3 text-lg-end">
             <p class="small text-secondary mb-2"><i class="bi bi-shield-exclamation"></i> Strictly 18+. Gambling can be addictive — only stake what you can afford to lose.</p>
-            <a class="small me-3" href="/slips.html">Buy slips</a>
-            <a class="small me-3" href="/ai-odds.html">AI odds</a>
-            <a class="small" href="/matches.html">Live matches</a>
+            <a class="small me-3" href="${tenantUrl('/slips.html')}">Buy slips</a>
+            <a class="small me-3" href="${tenantUrl('/ai-odds.html')}">AI odds</a>
+            <a class="small" href="${tenantUrl('/matches.html')}">Live matches</a>
           </div>
         </div>
+        <p class="small text-secondary text-center mb-0">© ${new Date().getFullYear()} SlipSmart. All rights reserved. Built by <a href="https://godport.lawrencecollege.org" target="_blank" rel="noopener noreferrer">Apex Labs</a>.</p>
       </div>`;
     document.body.appendChild(footer);
+    applyBranding(me?.branding_json || branding);
   }
 
   async function refreshMe() {
     const res = await api('/api/auth/me');
     me = res.user;
+    branding = res.branding_json || me?.branding_json || null;
     document.querySelector('nav.ss-nav')?.remove();
+    document.querySelector('.ss-impersonation-banner')?.remove();
     renderNav();
+    applyBranding(me?.branding_json || branding);
     return me;
+  }
+
+  async function stopImpersonating() {
+    clearImpersonation();
+    return refreshMe();
   }
 
   function requireLogin() {
     if (me) return true;
     const next = encodeURIComponent(location.pathname + location.search);
-    location.href = `/login.html?next=${next}`;
+    location.href = tenantUrl(`/login.html?next=${next}`);
     return false;
   }
 
@@ -252,6 +417,7 @@ window.SS = (() => {
         await initFirebase(cfg);
         const meRes = await api('/api/auth/me');
         me = meRes.user;
+        branding = meRes.branding_json || me?.branding_json || null;
         renderNav();
         renderFooter();
       })();
@@ -266,10 +432,13 @@ window.SS = (() => {
     esc,
     ghs,
     fmtTime,
+    tenantUrl,
     toast,
     refreshMe,
     requireLogin,
     startPayment,
+    clearImpersonation,
+    stopImpersonating,
     get me() { return me; },
     get config() { return config; },
   };

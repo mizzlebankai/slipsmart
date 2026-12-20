@@ -1,14 +1,15 @@
 const express = require('express');
 const { getLiveFixtures, getTodayFixtures, getFixtureDetail } = require('../services/apisports');
 const footballData = require('../services/football-data');
+const footballProvider = require('../services/footballProvider');
 
 const router = express.Router();
 
 router.get('/live', async (req, res) => {
   try {
-    res.json(await getLiveFixtures());
+    res.json(await footballProvider.getLiveMatches({ tenantId: req.tenant.id }));
   } catch (err) {
-    res.status(502).json({ error: `Could not load live matches: ${err.message}` });
+    res.status(err.status || 502).json({ error: `Could not load live matches: ${err.message}` });
   }
 });
 

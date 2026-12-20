@@ -171,4 +171,20 @@ async function predictFixture(fixture) {
   );
 }
 
-module.exports = { isConfigured, generateOddsFromScreenshot, predictFixture };
+async function generatePrompt(prompt, image) {
+  if (!isConfigured()) throw notConfiguredError();
+  const parts = [];
+  if (image) parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+  parts.push({ text: prompt });
+  return generateWithRetry({ role: 'user', parts }, 4000);
+}
+
+module.exports = {
+  isConfigured,
+  generateOddsFromScreenshot,
+  predictFixture,
+  generatePrompt,
+  PROMPT,
+  FIXTURE_PROMPT,
+  buildFixtureText,
+};

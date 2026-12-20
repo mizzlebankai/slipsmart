@@ -5,7 +5,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test",
+    "migrate:postgres": "node scripts/migrate-postgres.js",
+    "import:sqlite-to-postgres": "node scripts/import-sqlite-to-postgres.js"
   },
   "keywords": [],
   "author": "",
@@ -16,7 +19,12 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "express": "^4.22.3",
+    "express-async-errors": "^3.1.1",
+    "express-rate-limit": "^8.7.1",
     "firebase-admin": "^13.5.0",
-    "multer": "^2.4.0"
+    "multer": "^2.4.0",
+    "pg": "^8.23.1",
+    "rate-limit-redis": "^6.0.1",
+    "redis": "^6.3.0"
   }
 }
