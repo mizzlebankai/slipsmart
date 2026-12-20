@@ -1,63 +1,63 @@
+const { PassThrough } = require('stream');
 const { parse } = require('url');
 const app = require('../../server');
 
 exports.handler = async (event, context) => {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const { rawPath, httpMethod: method, headers, queryStringParameters, body, isBase64Encoded } = event;
 
     const url = parse(`http://localhost${rawPath}`, true);
     url.query = { ...url.query, ...queryStringParameters };
 
+    const req = new PassThrough();
+    req.method = method;
+    req.url = url.pathname;
+    req.headers = { ...headers, host: 'localhost' };
+    req.query = url.query;
+
+    if (body) {
+      const data = isBase64Encoded ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8');
+      req.end(data);
+    } else {
+      req.end();
+    }
+
     const chunks = [];
-    const req = {
-      method,
-      url: url.pathname,
-      headers: { ...headers, host: 'localhost' },
-      query: url.query,
-      on(ev, cb) {
-        if (ev === 'data') {
-          if (body) {
-            const data = isBase64Encoded ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8');
-            cb(data);
-          }
-        } else if (ev === 'end') {
-          cb();
-        }
-      },
+    const res = new PassThrough();
+    res.statusCode = 200;
+    res._headers = {};
+    res.setHeader = (name, value) => { res._headers[name] = value; };
+    res.getHeader = (name) => res._headers[name];
+    res.removeHeader = (name) => { delete res._headers[name]; };
+    res.writeHead = (code, hdrs) => {
+      res.statusCode = code;
+      if (hdrs) Object.assign(res._headers, hdrs);
+    };
+    res.write = (chunk) => { chunks.push(Buffer.from(chunk)); return true; };
+    res.end = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      res.emit('end');
     };
 
-    let resolveDone = false;
-    const res = {
-      statusCode: 200,
-      headers: {},
-      setHeader(name, value) {
-        res.headers[name] = value;
-      },
-      writeHead(code, headers) {
-        res.statusCode = code;
-        if (headers) Object.assign(res.headers, headers);
-      },
-      write(chunk) {
-        chunks.push(Buffer.from(chunk));
-      },
-      end(chunk) {
-        if (chunk) chunks.push(Buffer.from(chunk));
-        if (resolveDone) return;
-        resolveDone = true;
-        const bodyBuffer = Buffer.concat(chunks);
-        const text = bodyBuffer.toString('utf8');
-        const isJson = /^[\x00-\x7F]*$/.test(text) && text.length > 0;
-        resolve({
-          statusCode: res.statusCode,
-          headers: { 'content-type': 'application/json', ...res.headers },
-          body: isJson ? text : bodyBuffer.toString('base64'),
-          isBase64Encoded: !isJson && bodyBuffer.length > 0,
-        });
-      },
-    };
+    let resolved = false;
+    res.on('data', (chunk) => chunks.push(chunk));
+    res.on('end', () => {
+      if (resolved) return;
+      resolved = true;
+      const bodyBuffer = Buffer.concat(chunks);
+      const text = bodyBuffer.toString('utf8');
+      const headers = { 'content-type': 'application/json', ...res._headers };
+      resolve({
+        statusCode: res.statusCode,
+        headers,
+        body: text,
+        isBase64Encoded: false,
+      });
+    });
 
     app(req, res, (err) => {
-      if (err) {
+      if (err && !resolved) {
+        resolved = true;
         resolve({
           statusCode: err.status || 500,
           headers: { 'content-type': 'application/json' },
