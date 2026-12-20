@@ -106,8 +106,12 @@ async function recordGeneration(user, tenantId, filename, result) {
 }
 
 const uploadsDir = process.env.SLIPSMART_UPLOADS_DIR
-  || (process.env.VERCEL ? path.join(os.tmpdir(), 'slipsmart-uploads') : path.join(__dirname, '..', '..', 'uploads'));
-fs.mkdirSync(uploadsDir, { recursive: true });
+  || (process.env.VERCEL || process.env.NETLIFY ? path.join(os.tmpdir(), 'slipsmart-uploads') : path.join(__dirname, '..', '..', 'uploads'));
+try {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+} catch {
+  // Read-only filesystem (serverless); uploads will use the tmp dir at request time.
+}
 
 const upload = multer({
   storage: multer.diskStorage({
