@@ -105,8 +105,7 @@ async function recordGeneration(user, tenantId, filename, result) {
   });
 }
 
-const uploadsDir = process.env.SLIPSMART_UPLOADS_DIR
-  || (process.env.VERCEL || process.env.NETLIFY ? path.join(os.tmpdir(), 'slipsmart-uploads') : path.join(__dirname, '..', '..', 'uploads'));
+const uploadsDir = process.env.SLIPSMART_UPLOADS_DIR || path.join(os.tmpdir(), 'slipsmart-uploads');
 try {
   fs.mkdirSync(uploadsDir, { recursive: true });
 } catch {
