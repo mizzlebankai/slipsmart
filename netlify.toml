@@ -1,5 +1,7 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build.environment]
-  SECRETS_SCAN_OMIT_PATHS = ".env.example"
+  SECRETS_SCAN_OMIT_KEYS = "FIRESTORE_USERS_COLLECTION,GROQ_MODEL"
 
 [build]
   command = "npm install"
