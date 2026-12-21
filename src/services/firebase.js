@@ -8,9 +8,27 @@ function initialize() {
   if (app || !process.env.FIREBASE_PROJECT_ID) return;
 
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  const credential = serviceAccount
-    ? admin.credential.cert(JSON.parse(serviceAccount))
-    : admin.credential.applicationDefault();
+  let credential;
+  if (serviceAccount) {
+    let parsed;
+    try {
+      parsed = JSON.parse(serviceAccount);
+    } catch {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid JSON.');
+    }
+    credential = admin.credential.cert(parsed);
+  } else {
+    try {
+      credential = admin.credential.applicationDefault();
+    } catch (error) {
+      if (error?.code === 'ENOENT') {
+        throw new Error(
+          'Firebase Admin credentials are unavailable. Set FIREBASE_SERVICE_ACCOUNT_JSON in the deployment environment.'
+        );
+      }
+      throw error;
+    }
+  }
 
   app = admin.initializeApp({
     credential,
