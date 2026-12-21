@@ -3,8 +3,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Live strip
   const strip = document.getElementById('live-strip');
+  const liveTitle = document.getElementById('live-now-title');
   try {
-    const { demo, matches } = await SS.api('/api/matches/live');
+    const { demo, fallback, matches } = await SS.api('/api/matches/live');
+    if (fallback === 'today' && liveTitle) liveTitle.textContent = 'Matches today';
     if (!matches.length) {
       strip.innerHTML = '<p class="text-secondary">No live matches right now — check the fixtures page.</p>';
     } else {

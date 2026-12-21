@@ -45,6 +45,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderSource(source, data) {
     const matches = data.matches || [];
     if (!matches.length) return `<section class="ss-source-block"><div class="ss-source-heading"><span>${SS.esc(source)}</span><span class="ss-source-status">${data.unavailable ? 'Temporarily unavailable' : 'No matches'}</span></div><p class="text-secondary small">${data.unavailable ? 'Live fixtures are temporarily unavailable. Please try again shortly.' : `No ${tab} matches are available right now.`}</p></section>`;
+    const fallbackNotice = data.fallback === 'today'
+      ? '<p class="small text-warning mb-2"><i class="bi bi-info-circle"></i> No live fixtures are in play right now. Showing today’s scheduled matches instead.</p>'
+      : '';
     const groups = [];
     const byKey = new Map();
     for (const m of matches) {
@@ -57,7 +60,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       byKey.get(key).matches.push(m);
     }
-    return `<section class="ss-source-block"><div class="ss-source-heading"><span><i class="bi bi-broadcast-pin"></i> ${SS.esc(source)}</span><span class="ss-source-status">${matches.length} matches</span></div>${groups.map((g) => `
+    return `<section class="ss-source-block"><div class="ss-source-heading"><span><i class="bi bi-broadcast-pin"></i> ${SS.esc(source)}</span><span class="ss-source-status">${data.fallback === 'today' ? 'Today fallback' : `${matches.length} matches`}</span></div>${fallbackNotice}${groups.map((g) => `
       <div class="ss-league-header"><i class="bi bi-trophy-fill text-success"></i> ${SS.esc(g.league || 'Other competitions')} <span class="text-secondary fw-normal small">${SS.esc(g.country)}</span><span class="ss-count ms-auto">${g.matches.length}</span></div>
       ${g.matches.map((m) => matchRow(m, Boolean(data.demo), source)).join('')}
     `).join('')}</section>`;

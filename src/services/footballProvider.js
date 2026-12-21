@@ -143,19 +143,28 @@ async function fetchLiveMatches(tenantId) {
     {
       name: 'api_football',
       configured: getApiFootballKey,
-      fetch: async () => (await callApiFootball('/fixtures', { live: 'all' }))
+      fetchLive: async () => (await callApiFootball('/fixtures', { live: 'all' }))
         .map((match) => normalizeMatch(match, 'api_football')),
+      fetchToday: async () => (await callApiFootball('/fixtures', {
+        date: new Date().toISOString().slice(0, 10),
+      })).map((match) => normalizeMatch(match, 'api_football')),
     },
     {
       name: 'football_data',
       configured: getFootballDataKey,
-      fetch: async () => {
+      fetchLive: async () => {
         const data = await callFootballData('/matches', { status: 'LIVE' });
+        return (data.matches || []).map((match) => normalizeMatch(match, 'football_data'));
+      },
+      fetchToday: async () => {
+        const date = new Date().toISOString().slice(0, 10);
+        const data = await callFootballData('/matches', { dateFrom: date, dateTo: date });
         return (data.matches || []).map((match) => normalizeMatch(match, 'football_data'));
       },
     },
   ];
   const providersTried = [];
+  let emptyResult = null;
 
   for (const provider of providers) {
     if (!provider.configured()) continue;
@@ -166,14 +175,35 @@ async function fetchLiveMatches(tenantId) {
     }
 
     try {
-      const matches = await provider.fetch();
+      const matches = await provider.fetchLive();
       await incrementUsage(provider.name, 'global', null);
       await incrementUsage(provider.name, 'tenant', tenantId);
-      return {
+      if (matches.length) {
+        return {
+          demo: false,
+          source: provider.name,
+          updatedAt: new Date().toISOString(),
+          matches,
+        };
+      }
+
+      const todayMatches = await provider.fetchToday();
+      await incrementUsage(provider.name, 'global', null);
+      await incrementUsage(provider.name, 'tenant', tenantId);
+      if (todayMatches.length) {
+        return {
+          demo: false,
+          source: provider.name,
+          fallback: 'today',
+          updatedAt: new Date().toISOString(),
+          matches: todayMatches,
+        };
+      }
+      emptyResult ||= {
         demo: false,
         source: provider.name,
         updatedAt: new Date().toISOString(),
-        matches,
+        matches: [],
       };
     } catch (error) {
       await recordError(provider.name, 'global', null, error);
@@ -183,6 +213,8 @@ async function fetchLiveMatches(tenantId) {
     }
   }
 
+  if (emptyResult) return emptyResult;
+
   const error = new Error('All football data providers are unavailable.');
   error.error = 'All football data providers unavailable';
   error.providersTried = providersTried;
@@ -190,14 +222,14 @@ async function fetchLiveMatches(tenantId) {
   throw error;
 }
 
-function getLiveMatches({ tenantId }) {
+function getLiveMatches({ tenantId, force = false }) {
   if (!Number.isSafeInteger(tenantId) || tenantId <= 0) {
     throw new TypeError('A positive integer tenant ID is required.');
   }
   const cacheKey = `${tenantId}:live`;
   const now = Date.now();
   const cached = cache.get(cacheKey);
-  if (cached && now - cached.timestamp < CACHE_TTL_MS) return cached.promise;
+  if (!force && cached && now - cached.timestamp < CACHE_TTL_MS) return cached.promise;
 
   const promise = fetchLiveMatches(tenantId);
   const entry = { timestamp: now, promise };

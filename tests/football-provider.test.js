@@ -91,7 +91,55 @@ test('live data is cached per tenant for 60 seconds', () => {
       process.exitCode = 1;
     });
   `, 'cache.sqlite');
-  assert.equal(result, '1');
+  assert.equal(result, '2');
+});
+
+test('empty live data falls back to today fixtures', () => {
+  const result = runInFreshProcess(`
+    process.env.APIFOOTBALL_KEY = 'test-api-key';
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(String(url));
+      const live = String(url).includes('live=all');
+      return {
+        ok: true,
+        json: async () => ({
+          response: live ? [] : [{
+            fixture: { id: 456, date: '2026-10-14T20:00:00Z', status: { short: 'NS' } },
+            league: { name: 'Today League' },
+            teams: { home: { name: 'Home' }, away: { name: 'Away' } },
+            goals: { home: null, away: null },
+          }],
+        }),
+      };
+    };
+    const db = require('./src/db');
+    const tenantId = db.prepare("SELECT id FROM tenants WHERE slug = 'default'").get().id;
+    const { getLiveMatches } = require('./src/services/footballProvider');
+    getLiveMatches({ tenantId }).then(async (result) => {
+      const usage = require('./src/services/providerUsage');
+      process.stdout.write(JSON.stringify({
+        fallback: result.fallback,
+        source: result.source,
+        match: result.matches[0],
+        calls,
+        globalCount: (await usage.getUsage('api_football', 'global', null)).request_count,
+        tenantCount: (await usage.getUsage('api_football', 'tenant', tenantId)).request_count,
+      }));
+    }).catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+  `, 'today-fallback.sqlite');
+
+  const parsed = JSON.parse(result);
+  assert.equal(parsed.fallback, 'today');
+  assert.equal(parsed.source, 'api_football');
+  assert.equal(parsed.match.status, 'NS');
+  assert.equal(parsed.calls.length, 2);
+  assert.match(parsed.calls[1], /fixtures\?date=/);
+  assert.equal(parsed.globalCount, 2);
+  assert.equal(parsed.tenantCount, 2);
 });
 
 test('a quota response exhausts API-Football and falls back to Football-Data.org', () => {
