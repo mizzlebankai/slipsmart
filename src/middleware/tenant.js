@@ -2,6 +2,7 @@ const db = require('../db');
 const crypto = require('crypto');
 
 const APP_DOMAIN = (process.env.APP_DOMAIN || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+const MANAGED_PLATFORM_DOMAINS = new Set(['vercel.app']);
 const IMPERSONATION_SECRET = process.env.IMPERSONATION_SECRET
   || process.env.SESSION_SECRET
   || crypto.randomBytes(32).toString('hex');
@@ -90,7 +91,8 @@ async function resolveTenant(req, res, next) {
   let tenant = await db.getTenantByDomain(hostname);
   let selectorWasProvided = Boolean(tenant);
 
-  if (!tenant && APP_DOMAIN && hostname.endsWith(`.${APP_DOMAIN}`)) {
+  if (!tenant && APP_DOMAIN && !MANAGED_PLATFORM_DOMAINS.has(APP_DOMAIN)
+    && hostname.endsWith(`.${APP_DOMAIN}`)) {
     const slug = hostname.slice(0, -(APP_DOMAIN.length + 1));
     if (slug) {
       selectorWasProvided = true;

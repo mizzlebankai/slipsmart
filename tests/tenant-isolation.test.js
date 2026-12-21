@@ -15,9 +15,11 @@ process.env.PAYSTACK_PUBLIC_KEY = '';
 process.env.GROQ_API_KEY = '';
 process.env.GEMINI_API_KEY = 'test-api-key';
 process.env.OPENAI_API_KEY = '';
+process.env.APP_DOMAIN = 'vercel.app';
 
 const db = require('../src/db');
 const gemini = require('../src/services/gemini');
+const { resolveTenant } = require('../src/middleware/tenant');
 const { app } = require('../server');
 
 let server;
@@ -169,6 +171,35 @@ test('tenant path URLs reject unknown tenants', async () => {
   const { response, body } = await request('/t/missing-tenant/api/slips');
   assert.equal(response.status, 404);
   assert.equal(body.error, 'Tenant not found');
+});
+
+test('Vercel deployment hosts use the default tenant', async () => {
+  const req = {
+    hostname: 'slipsmart-jdc.vercel.app',
+    headers: {},
+    query: {},
+    path: '/api/auth/me',
+  };
+  let nextCalled = false;
+  let responseStatus = null;
+  let responseBody = null;
+  const res = {
+    status(status) {
+      responseStatus = status;
+      return this;
+    },
+    json(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+
+  await resolveTenant(req, res, () => { nextCalled = true; });
+
+  assert.equal(nextCalled, true);
+  assert.equal(responseStatus, null);
+  assert.equal(responseBody, null);
+  assert.equal(req.tenant.slug, 'default');
 });
 
 test('a tenant A user cannot buy a tenant B slip', async () => {
