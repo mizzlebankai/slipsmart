@@ -37,7 +37,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  if (!SS.me || !['subadmin', 'superadmin'].includes(SS.me.role)) {
+  if (!SS.me || (!SS.me.is_admin && !['subadmin', 'superadmin'].includes(SS.me.role))) {
     denied.classList.remove('d-none');
     return;
   }

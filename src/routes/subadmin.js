@@ -1,13 +1,13 @@
 const crypto = require('crypto');
 const express = require('express');
 const db = require('../db');
-const { requireAuth } = require('../session');
-const { requireRole, scopeToTenant } = require('../middleware/tenant');
+const { requireAdmin } = require('../session');
+const { scopeToTenant } = require('../middleware/tenant');
 
 const router = express.Router();
 const MAX_PAGE_SIZE = 100;
 
-router.use(requireAuth, requireRole('subadmin', 'superadmin'));
+router.use(requireAdmin);
 
 function pageNumber(value, fallback) {
   if (value === undefined) return fallback;

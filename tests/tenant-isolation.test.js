@@ -91,13 +91,20 @@ before(async () => {
     tenantId: alpha.id,
     aiCredits: 1,
   });
+  const legacyAdminId = insertUser({
+    email: 'legacy-admin@test.invalid',
+    role: 'user',
+    tenantId: alpha.id,
+    isAdmin: true,
+  });
   db.prepare('UPDATE tenants SET owner_user_id = ? WHERE id = ?').run(subadminAId, alpha.id);
   db.prepare('UPDATE tenants SET owner_user_id = ? WHERE id = ?').run(subadminBId, beta.id);
 
-  users = { superadminId, subadminAId, subadminBId, userAId };
+  users = { superadminId, subadminAId, subadminBId, userAId, legacyAdminId };
   sessions = {
     superadmin: insertSession(superadminId),
     subadminA: insertSession(subadminAId),
+    legacyAdmin: insertSession(legacyAdminId),
     userA: insertSession(userAId),
   };
   slips = {
@@ -239,6 +246,16 @@ test('tenant subadmins can publish and manage only their own slips and sales', a
   });
   assert.ok(ownSlipList.slips.some((slip) => slip.id === createdSlipId && !slip.isActive));
   assert.ok(ownSlipList.slips.every((slip) => slip.title !== 'Beta secret slip'));
+});
+
+test('legacy tenant admins can access the tenant dashboard', async () => {
+  const { response, body } = await request('/api/subadmin/dashboard?tenant=alpha-test', {
+    session: sessions.legacyAdmin,
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(body.activeSlips, 1);
+  assert.equal(body.users, 3);
 });
 
 test('superadmin can read all tenants', async () => {
