@@ -39,8 +39,7 @@ window.SS = (() => {
 
   function isDevelopmentHost() {
     const hostname = window.location.hostname.toLowerCase();
-    return config?.environment === 'development'
-      || hostname === 'localhost'
+    return hostname === 'localhost'
       || hostname.endsWith('.localhost')
       || hostname === '127.0.0.1'
       || hostname.endsWith('.test')
