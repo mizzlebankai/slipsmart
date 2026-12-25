@@ -14,7 +14,6 @@ after(() => {
 test('the sixth AI route request within a minute receives HTTP 429', () => {
   const result = spawnSync(process.execPath, ['-e', `
     process.env.NODE_ENV = 'test';
-    process.env.REDIS_URL = '';
     process.env.SLIPSMART_DB_PATH = ${JSON.stringify(path.join(testDirectory, 'rate-limit.sqlite'))};
     process.env.SLIPSMART_UPLOADS_DIR = ${JSON.stringify(path.join(testDirectory, 'uploads'))};
     process.env.GROQ_API_KEY = '';
@@ -43,7 +42,9 @@ test('the sixth AI route request within a minute receives HTTP 429', () => {
         console.error(error);
         process.exitCode = 1;
       } finally {
+        server.closeAllConnections();
         server.close();
+        require('./src/db').close();
       }
     });
   `], {

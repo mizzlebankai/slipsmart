@@ -9,8 +9,6 @@ const db = require('./src/db');
 const { attachSession } = require('./src/session');
 const { APP_DOMAIN, rewriteTenantPath, resolveTenant } = require('./src/middleware/tenant');
 const {
-  closeRateLimitStore,
-  connectRateLimitStore,
   globalIpLimit,
   globalProviderLimit,
   perTenantLimit,
@@ -310,7 +308,6 @@ function initializeRuntime() {
     runtimeInitialization = (async () => {
       await db.initialize();
       await sportsbookRoutes.cleanupExpiredKyc();
-      await connectRateLimitStore();
       await ensureSuperadmin();
     })().catch((error) => {
       runtimeInitialization = null;
@@ -353,5 +350,4 @@ module.exports = Object.assign(app, {
   ensureSuperadmin,
   initializeRuntime,
   startServer,
-  closeRateLimitStore,
 });

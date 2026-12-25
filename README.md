@@ -45,9 +45,9 @@ The runtime conversion does not itself perform a live import or production cutov
 
 ## Vercel deployment
 
-Vercel runs the Express app exported by `server.js` as a serverless function; it does not start the long-lived local HTTP listener. Runtime initialization is cached once per warm instance and initializes the database, shared rate-limit store, and optional superadmin bootstrap before serving requests. Express serves static files from `public/` alongside the API.
+Vercel runs the Express app exported by `server.js` as a serverless function; it does not start the long-lived local HTTP listener. Runtime initialization is cached once per warm instance and initializes the database and optional superadmin bootstrap before serving requests. Express serves static files from `public/` alongside the API.
 
-Configure `DATABASE_URL` with the Supabase transaction-pooler URL, `DIRECT_URL` with the direct Postgres URL for migration tooling, `REDIS_URL` with a reachable Redis service, and the other production secrets listed in `.env.example` in Vercel's server-side environment variables. `REDIS_URL` is required on Vercel: without it, the serverless handler fails initialization rather than silently using per-instance rate limits. Verify function duration and memory settings against the selected Vercel plan and exercise login, tenant paths, uploads, payment webhooks, and rate limits in a preview deployment before production cutover.
+Configure `DATABASE_URL` with the Supabase transaction-pooler URL, `DIRECT_URL` with the direct Postgres URL for migration tooling, and the other production secrets listed in `.env.example` in Vercel's server-side environment variables. Rate limits use the in-memory store, so counts are local to each serverless instance and reset when an instance restarts. Verify function duration and memory settings against the selected Vercel plan and exercise login, tenant paths, uploads, payment webhooks, and rate limits in a preview deployment before production cutover.
 
 ## Tenants and subdomains
 

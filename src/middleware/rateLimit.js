@@ -1,29 +1,6 @@
-/*
- * The default in-memory store resets on restart and is not shared between
- * server instances. Production deployments should use Redis or rate-limit-sqlite.
- */
+// In-memory limits are local to this process and are not shared across instances.
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
-const { RedisStore } = require('rate-limit-redis');
-const { createClient } = require('redis');
 const { isProviderAvailable } = require('../services/providerUsage');
-
-const redisClient = process.env.REDIS_URL
-  ? createClient({ url: process.env.REDIS_URL })
-  : null;
-
-if (redisClient) {
-  redisClient.on('error', (error) => {
-    console.error('[rate-limit redis]', error.message);
-  });
-}
-
-function createStore(prefix) {
-  if (!redisClient) return undefined;
-  return new RedisStore({
-    prefix,
-    sendCommand: (...args) => redisClient.sendCommand(args),
-  });
-}
 
 function retryAfterSeconds(req, windowMs) {
   const resetTime = req.rateLimit?.resetTime;
@@ -56,7 +33,6 @@ function createLimiter({ name, windowMs, max, keyGenerator }) {
         windowMs,
         max,
         keyGenerator,
-        store: createStore(`slipsmart:${name}:`),
         standardHeaders: false,
         legacyHeaders: false,
         validate: { creationStack: false },
@@ -118,29 +94,9 @@ function globalProviderLimit(provider) {
   };
 }
 
-async function connectRateLimitStore() {
-  if (process.env.VERCEL && !redisClient) {
-    throw new Error('REDIS_URL is required on Vercel.');
-  }
-  if (redisClient && !redisClient.isOpen) {
-    try {
-      await redisClient.connect();
-    } catch {
-      // Redis unavailable — fall back to in-memory rate limiting.
-      redisClient?.quit?.();
-    }
-  }
-}
-
-async function closeRateLimitStore() {
-  if (redisClient?.isOpen) await redisClient.quit();
-}
-
 module.exports = {
   perUserLimit,
   perTenantLimit,
   globalIpLimit,
   globalProviderLimit,
-  connectRateLimitStore,
-  closeRateLimitStore,
 };

@@ -15,7 +15,6 @@ test('superadmin can view provider usage and change audited provider config', ()
   const result = spawnSync(process.execPath, ['-e', `
     process.env.NODE_ENV = 'test';
     process.env.DEMO_MODE = 'false';
-    process.env.REDIS_URL = '';
     process.env.SLIPSMART_DB_PATH = ${JSON.stringify(path.join(testDirectory, 'providers.sqlite'))};
     process.env.SLIPSMART_UPLOADS_DIR = ${JSON.stringify(path.join(testDirectory, 'uploads'))};
     process.env.GROQ_API_KEY = '';

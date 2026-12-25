@@ -23,8 +23,6 @@
     "express-rate-limit": "^8.7.1",
     "firebase-admin": "^13.5.0",
     "multer": "^2.4.0",
-    "pg": "^8.23.1",
-    "rate-limit-redis": "^6.0.1",
-    "redis": "^6.3.0"
+    "pg": "^8.23.1"
   }
 }

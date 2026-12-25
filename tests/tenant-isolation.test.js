@@ -8,7 +8,6 @@ const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'slipsmart-tenant-te
 process.env.SLIPSMART_DB_PATH = path.join(testDirectory, 'test.sqlite');
 process.env.SLIPSMART_UPLOADS_DIR = path.join(testDirectory, 'uploads');
 process.env.NODE_ENV = 'test';
-process.env.REDIS_URL = '';
 process.env.FIREBASE_PROJECT_ID = '';
 process.env.PAYSTACK_SECRET_KEY = '';
 process.env.PAYSTACK_PUBLIC_KEY = '';

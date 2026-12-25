@@ -9,27 +9,22 @@ const dotenvPath = path.join(testDirectory, '.env');
 fs.writeFileSync(dotenvPath, '');
 process.env.NODE_ENV = 'test';
 process.env.SLIPSMART_DB_PATH = path.join(testDirectory, 'test.sqlite');
-process.env.REDIS_URL = '';
 process.env.SUPERADMIN_EMAIL = '';
 process.env.DOTENV_CONFIG_PATH = dotenvPath;
 
 const app = require('../server');
 const db = require('../src/db');
-const { connectRateLimitStore } = require('../src/middleware/rateLimit');
 
 after(() => {
   db.close();
   fs.rmSync(testDirectory, { recursive: true, force: true });
 });
 
-test('Vercel startup requires a shared rate-limit store', async () => {
+test('Vercel startup works with the in-memory rate-limit store', async () => {
   const previousVercelValue = process.env.VERCEL;
   process.env.VERCEL = '1';
   try {
-    await assert.rejects(
-      connectRateLimitStore(),
-      /REDIS_URL is required on Vercel/
-    );
+    await assert.doesNotReject(app.initializeRuntime());
   } finally {
     if (previousVercelValue === undefined) delete process.env.VERCEL;
     else process.env.VERCEL = previousVercelValue;
