@@ -25,24 +25,76 @@
             <i class="bi bi-person-circle fs-1 text-secondary"></i>
             <h5 class="fw-bold mb-0" id="acc-name"></h5>
             <p class="small text-secondary" id="acc-email"></p>
-            <div class="d-flex justify-content-center gap-3 mt-3">
-              <div><div class="fs-5 fw-bold text-success" id="acc-credits">0</div><small class="text-secondary">AI credits</small></div>
-              <div><div class="fs-5 fw-bold text-success" id="acc-purchases">0</div><small class="text-secondary">Purchases</small></div>
+            <div class="fs-2 fw-bold text-success"><span id="acc-balance">0.00</span> <small>GHS</small></div>
+            <small class="text-secondary">Wallet balance</small>
+            <div class="mt-3">
+              <span class="badge text-bg-secondary" id="acc-kyc">KYC unverified</span>
             </div>
-            <a href="/ai-odds.html" class="btn btn-sm btn-outline-success mt-3"><i class="bi bi-stars"></i> Get more credits</a>
           </div></div>
         </div>
 
         <div class="col-lg-8">
-          <div class="card">
-            <div class="card-header"><i class="bi bi-bag text-success"></i> Purchase history</div>
+          <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-wallet2 text-success"></i> Wallet</div>
             <div class="card-body">
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead><tr><th>Item</th><th>Reference</th><th>Amount</th><th>Status</th><th>Date</th><th></th></tr></thead>
-                  <tbody id="purchase-rows"></tbody>
-                </table>
-              </div>
+              <form id="deposit-form" class="d-flex gap-2 mb-3">
+                <input id="deposit-amount" class="form-control" type="number" min="1" step="0.01" required placeholder="Deposit amount (GHS)">
+                <button class="btn btn-success" type="submit">Deposit</button>
+              </form>
+              <form id="withdraw-form" class="d-flex gap-2">
+                <input id="withdraw-amount" class="form-control" type="number" min="1" step="0.01" required placeholder="Withdrawal amount (GHS)">
+                <button class="btn btn-outline-success" type="submit">Withdraw</button>
+              </form>
+              <div id="wallet-error" class="alert alert-danger d-none mt-3 mb-0"></div>
+            </div>
+          </div>
+
+          <div class="card mb-3">
+            <div class="card-header"><i class="bi bi-person-check text-success"></i> KYC</div>
+            <div class="card-body">
+              <form id="kyc-form" class="row g-2">
+                <div class="col-md-6">
+                  <input id="kyc-full-name" class="form-control" required placeholder="Full name as shown on document">
+                </div>
+                <div class="col-md-6">
+                  <input id="kyc-dob" class="form-control" type="date" required>
+                </div>
+                <div class="col-md-6">
+                  <select id="kyc-document-type" class="form-select" required>
+                    <option value="">Document type</option>
+                    <option value="ghana_card">Ghana Card</option>
+                    <option value="passport">Passport</option>
+                    <option value="voters_id">Voter ID</option>
+                    <option value="drivers_license">Driver's License</option>
+                    <option value="other">Other government ID</option>
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <input id="kyc-document" class="form-control" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+                </div>
+                <div class="col-12">
+                  <small class="text-secondary">Upload a clear PDF, JPEG or PNG up to 5 MB. The document is private and reviewed only by authorized administrators.</small>
+                </div>
+                <div class="col-12">
+                  <div class="form-check">
+                    <input class="form-check-input" id="kyc-consent" type="checkbox" required>
+                    <label class="form-check-label small" for="kyc-consent">I consent to SlipSmart processing this document for KYC and withdrawal verification.</label>
+                  </div>
+                </div>
+                <div class="col-12">
+                  <button class="btn btn-outline-success" type="submit">Submit for review</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><i class="bi bi-journal-text text-success"></i> Ledger</div>
+            <div class="card-body">
+              <div class="table-responsive"><table class="table table-sm">
+                <thead><tr><th>Type</th><th>Reference</th><th class="text-end">Amount</th><th class="text-end">Balance</th></tr></thead>
+                <tbody id="ledger-rows"></tbody>
+              </table></div>
             </div>
           </div>
         </div>
@@ -61,6 +113,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://js.paystack.co/v1/inline.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/account.js"></script>
 </body>

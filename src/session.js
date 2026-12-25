@@ -4,7 +4,8 @@ const firebase = require('./services/firebase');
 
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
 const USER_SELECT = `
-  SELECT u.id, u.email, u.name, u.ai_credits, u.is_admin, u.is_banned, u.role, u.created_at,
+  SELECT u.id, u.email, u.name, u.ai_credits, u.is_admin, u.is_banned, u.role, u.status,
+    u.balance, u.kyc_status, u.created_at,
     u.tenant_id, t.slug AS tenant_slug
   FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id`;
 
@@ -156,7 +157,7 @@ function adminEmails() {
 
 function requireAuth(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please log in first.' });
-  if (firebase.isConfigured() && !req.firebaseEmailVerified) {
+  if (process.env.DEMO_MODE === 'false' && firebase.isConfigured() && !req.firebaseEmailVerified) {
     return res.status(403).json({ error: 'Please verify your email address before continuing.' });
   }
   next();
@@ -164,7 +165,7 @@ function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please log in first.' });
-  if (firebase.isConfigured() && !req.firebaseEmailVerified) {
+  if (process.env.DEMO_MODE === 'false' && firebase.isConfigured() && !req.firebaseEmailVerified) {
     return res.status(403).json({ error: 'Please verify your email address before continuing.' });
   }
   if (!req.user.is_admin && !['superadmin', 'subadmin'].includes(req.user.role)) {

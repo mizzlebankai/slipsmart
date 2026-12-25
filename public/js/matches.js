@@ -1,270 +1,211 @@
 document.addEventListener('DOMContentLoaded', async () => {
   await SS.init();
-
-  let tab = 'live';
   const list = document.getElementById('match-list');
-  const demoBanner = document.getElementById('demo-banner');
-  const modal = new bootstrap.Modal(document.getElementById('match-modal'));
-  const mmTitle = document.getElementById('mm-title');
-  const mmBody = document.getElementById('mm-body');
-  const sourceFixtures = new Map();
+  const selections = new Map();
 
-  const LIVE_STATUSES = ['1H', '2H', 'HT', 'ET'];
-
-  document.querySelectorAll('[data-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-tab]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      tab = btn.dataset.tab;
-      load();
-    });
-  });
-  document.getElementById('refresh').addEventListener('click', load);
-
-  function matchRow(m, demo, source) {
-    const live = LIVE_STATUSES.includes(m.status);
-    const teamLogo = (logo, name) => logo
-      ? `<img src="${SS.esc(logo)}" alt="${SS.esc(name)} crest" class="ss-team-logo" loading="lazy">`
-      : `<span class="ss-team-logo ss-team-logo-empty"><i class="bi bi-shield-shaded"></i></span>`;
-    const center = live
-      ? `<div class="text-center ss-match-center"><div class="ss-score">${m.homeScore} – ${m.awayScore}</div>
-         <span class="badge text-bg-danger">${m.minute ? m.minute + '&prime; ' : ''}${SS.esc(m.status)}</span></div>`
-      : `<div class="text-center ss-match-center"><div class="fw-semibold">${SS.fmtTime(m.kickoff)}</div>
-         <span class="badge text-bg-secondary">${SS.esc(m.status || 'Scheduled')}</span></div>`;
-    return `
-    <div class="ss-match-row" data-fixture="${m.id}" data-source="${SS.esc(source)}">
-      <div class="row align-items-center g-2">
-        <div class="col-12 small text-secondary mb-1">${SS.esc(m.league)} · ${SS.esc(m.country)}${demo ? ' · demo' : ''}</div>
-        <div class="col ss-team-cell"><div>${teamLogo(m.homeLogo, m.home)}<span class="fw-semibold">${SS.esc(m.home)}</span></div><div class="small text-secondary">${SS.esc(m.venue || '')}</div></div>
-        <div class="col-auto">${center}</div>
-        <div class="col ss-team-cell text-end"><div><span class="fw-semibold">${SS.esc(m.away)}</span>${teamLogo(m.awayLogo, m.away)}</div><div class="small text-secondary">Details <i class="bi bi-chevron-right"></i></div></div>
-      </div>
-    </div>`;
+  function oddsLabel(value) {
+    return (value / 100).toFixed(2);
   }
 
-  function renderSource(source, data) {
-    const matches = data.matches || [];
-    if (!matches.length) return `<section class="ss-source-block"><div class="ss-source-heading"><span>${SS.esc(source)}</span><span class="ss-source-status">${data.unavailable ? 'Temporarily unavailable' : 'No matches'}</span></div><p class="text-secondary small">${data.unavailable ? 'Live fixtures are temporarily unavailable. Please try again shortly.' : `No ${tab} matches are available right now.`}</p></section>`;
-    const fallbackNotice = data.fallback === 'today'
-      ? '<p class="small text-warning mb-2"><i class="bi bi-info-circle"></i> No live fixtures are in play right now. Showing today’s scheduled matches instead.</p>'
-      : '';
-    const groups = [];
-    const byKey = new Map();
-    for (const m of matches) {
-      sourceFixtures.set(`${source}:${m.id}`, m);
-      const key = `${m.league}|${m.country}`;
-      if (!byKey.has(key)) {
-        const g = { league: m.league, country: m.country, matches: [] };
-        byKey.set(key, g);
-        groups.push(g);
-      }
-      byKey.get(key).matches.push(m);
-    }
-    return `<section class="ss-source-block"><div class="ss-source-heading"><span><i class="bi bi-broadcast-pin"></i> ${SS.esc(source)}</span><span class="ss-source-status">${data.fallback === 'today' ? 'Today fallback' : `${matches.length} matches`}</span></div>${fallbackNotice}${groups.map((g) => `
-      <div class="ss-league-header"><i class="bi bi-trophy-fill text-success"></i> ${SS.esc(g.league || 'Other competitions')} <span class="text-secondary fw-normal small">${SS.esc(g.country)}</span><span class="ss-count ms-auto">${g.matches.length}</span></div>
-      ${g.matches.map((m) => matchRow(m, Boolean(data.demo), source)).join('')}
-    `).join('')}</section>`;
+  function renderSlip() {
+    const rows = [...selections.values()];
+    document.getElementById('bet-selections').innerHTML = rows.length
+      ? rows.map((leg) => `<div class="d-flex justify-content-between border-bottom py-2">
+          <span>${SS.esc(leg.home)} v ${SS.esc(leg.away)}<br><small>${SS.esc(leg.label)}</small></span>
+          <strong>${oddsLabel(leg.odds)}</strong>
+        </div>`).join('')
+      : 'Select 1, X or 2 to add a leg.';
+    const product = rows.reduce((value, leg) => value * leg.odds, 1);
+    const total = rows.length ? product / (100 ** rows.length) : 0;
+    document.getElementById('total-odds').textContent = rows.length ? total.toFixed(2) : '—';
+    const stake = Number(document.getElementById('stake').value) || 0;
+    document.getElementById('potential-win').textContent = rows.length
+      ? Math.floor(stake * product / (100 ** rows.length)).toLocaleString()
+      : '—';
+  }
+
+  function eventIcon(type) {
+    return {
+      Goal: '⚽',
+      Corner: '↗',
+      'Yellow card': '■',
+      Shot: '◉',
+      Save: '◆',
+      Foul: '×',
+      Injury: '+',
+    }[type] || '•';
+  }
+
+  function formatCountdown(milliseconds) {
+    const seconds = Math.max(0, Math.ceil(Number(milliseconds) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  function renderLiveSimulation(match) {
+    const events = Array.isArray(match.events) ? match.events : [];
+    const occurred = events.filter((event) => event.occurred);
+    const recent = occurred.slice(-5).reverse();
+    const homePossession = Number(match.home_possession) || 50;
+    const awayPossession = 100 - homePossession;
+    const markers = occurred.map((event) => {
+      const x = Math.max(4, Math.min(96, Number(event.x) || 50));
+      const y = Math.max(4, Math.min(96, Number(event.y) || 50));
+      return `<span class="ss-field-marker ss-field-marker-${SS.esc(event.team)}"
+        style="left:${x}%;top:${y}%"
+        title="${event.minute}' ${SS.esc(event.detail || event.type)}">${eventIcon(event.type)}</span>`;
+    }).join('');
+    const tracker = recent.length
+      ? recent.map((event) => `
+          <div class="d-flex align-items-center gap-2 py-1 border-bottom">
+            <span class="ss-event-icon">${eventIcon(event.type)}</span>
+            <span class="small fw-bold">${event.minute}'</span>
+            <span class="small">${SS.esc(event.detail || event.type)}</span>
+            <span class="small text-secondary ms-auto">${event.team === 'home'
+              ? SS.esc(match.home_team)
+              : SS.esc(match.away_team)}</span>
+          </div>`).join('')
+      : '<div class="small text-secondary">Waiting for the first simulated event…</div>';
+
+    return `
+      <div class="ss-live-simulation mt-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="small fw-bold"><span class="ss-live-dot"></span>LIVE · ${match.minute}'</span>
+          <span class="badge text-bg-danger">Ends in ${formatCountdown(match.countdownMs)}</span>
+        </div>
+        <div class="d-flex justify-content-between align-items-center gap-3 mb-2">
+          <strong>${SS.esc(match.home_team)}</strong>
+          <span class="ss-live-score">${match.home_goals}-${match.away_goals}</span>
+          <strong>${SS.esc(match.away_team)}</strong>
+        </div>
+        <div class="small text-secondary text-center mb-2">${SS.esc(match.activity || 'Match in progress')}</div>
+        <div class="d-flex justify-content-between small mb-1">
+          <span>Possession ${homePossession}%</span><span>${awayPossession}%</span>
+        </div>
+        <div class="ss-possession-bar mb-3"><span style="width:${homePossession}%"></span></div>
+        <div class="ss-live-field" aria-label="Live simulated match field">
+          <div class="ss-field-half-line"></div>
+          <div class="ss-field-center-circle"></div>
+          <div class="ss-field-box ss-field-box-home"></div>
+          <div class="ss-field-box ss-field-box-away"></div>
+          ${markers}
+        </div>
+        <div class="mt-3">
+          <div class="small fw-bold mb-1">Match event tracker</div>
+          ${tracker}
+        </div>
+      </div>`;
+  }
+
+  function renderMatches(matches) {
+    list.innerHTML = matches.length
+      ? matches.map((match) => `
+        <div class="card mb-2 ss-match-card" data-stats="${match.id}"><div class="card-body">
+          <div class="d-flex justify-content-between small text-secondary mb-2">
+            <span>${match.status}</span><span>${new Date(match.kickoff_at).toLocaleString()}</span>
+          </div>
+          <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+            <span class="d-flex align-items-center gap-2">
+              ${match.home_team_logo ? `<img src="${SS.esc(match.home_team_logo)}" alt="" class="ss-team-logo">` : ''}
+              <strong>${SS.esc(match.home_team)}</strong>
+            </span>
+            <span class="text-secondary">v</span>
+            <span class="d-flex align-items-center gap-2">
+              <strong>${SS.esc(match.away_team)}</strong>
+              ${match.away_team_logo ? `<img src="${SS.esc(match.away_team_logo)}" alt="" class="ss-team-logo">` : ''}
+            </span>
+          </div>
+          ${match.status === 'live'
+            ? renderLiveSimulation(match)
+            : match.status === 'finished'
+              ? `<div class="small text-secondary mb-2">${match.home_goals}-${match.away_goals} · ${match.minute}' · Corners ${match.home_corners}-${match.away_corners} · ${SS.esc(match.activity || '')}</div>`
+              : ''}
+          <div class="row g-2">
+            ${[['home', '1', match.home_odds], ['draw', 'X', match.draw_odds], ['away', '2', match.away_odds]]
+              .map(([selection, label, odds]) => `
+                <div class="col"><button class="btn btn-outline-success w-100" data-match="${match.id}" data-selection="${selection}" data-odds="${odds}">
+                  ${label} <strong>${oddsLabel(odds)}</strong>
+                </button></div>`).join('')}
+            <div class="col"><a href="match-stats.html?id=${match.id}" class="btn btn-outline-secondary w-100">View statistics</a></div>
+          </div>
+        </div></div>`).join('')
+      : '<div class="alert alert-secondary">No matches have been added by the administrator yet.</div>';
+    list.querySelectorAll('[data-match]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const match = matches.find((item) => item.id === Number(button.dataset.match));
+        const selection = button.dataset.selection;
+        const label = selection === 'home' ? '1' : selection === 'draw' ? 'X' : '2';
+        selections.set(match.id, {
+          matchId: match.id,
+          home: match.home_team,
+          away: match.away_team,
+          selection,
+          label,
+          odds: Number(button.dataset.odds),
+        });
+        renderSlip();
+      });
+    });
+    list.querySelectorAll('[data-stats]').forEach((card) => {
+      card.addEventListener('click', (event) => {
+        if (event.target.closest('button, a')) return;
+        location.href = `match-stats.html?id=${card.dataset.stats}`;
+      });
+    });
   }
 
   async function load() {
-    list.innerHTML = '<p class="text-secondary"><span class="spinner-border spinner-border-sm"></span> Loading matches…</p>';
+    list.innerHTML = '<p class="text-secondary">Loading matches…</p>';
     try {
-      const data = await SS.api('/api/matches/sources/' + tab + '?refresh=1');
-      demoBanner.classList.add('d-none');
-      sourceFixtures.clear();
-      list.innerHTML = data.sources.map((source) => renderSource(source.source, source.data)).join('');
-      list.querySelectorAll('[data-fixture]').forEach((row) =>
-        row.addEventListener('click', () => {
-          if (row.dataset.source === 'Live feed') return openFixture(Number(row.dataset.fixture));
-          openSourceFixture(sourceFixtures.get(`${row.dataset.source}:${row.dataset.fixture}`));
-        })
-      );
+      const { matches } = await SS.api('/api/matches');
+      renderMatches(matches);
     } catch (err) {
       list.innerHTML = `<div class="alert alert-danger">${SS.esc(err.message)}</div>`;
     }
   }
 
-  function openSourceFixture(fixture) {
-    if (!fixture) return;
-    mmTitle.textContent = `${fixture.home} vs ${fixture.away}`;
-    const live = LIVE_STATUSES.includes(fixture.status) || fixture.status === 'LIVE';
-    mmBody.innerHTML = `
-      <div class="text-center mb-3">
-        <div class="small text-secondary mb-3">${SS.esc(fixture.league)} · ${SS.esc(fixture.country)} · Backup live feed</div>
-        <div class="d-flex justify-content-between align-items-center">
-          <div class="text-center col"><img src="${SS.esc(fixture.homeLogo || '')}" alt="" class="ss-team-badge"><div class="fw-bold mt-2">${SS.esc(fixture.home)}</div></div>
-          <div class="col-auto px-3"><div class="ss-score fs-3">${fixture.homeScore ?? '–'} – ${fixture.awayScore ?? '–'}</div><span class="badge ${live ? 'text-bg-danger' : 'text-bg-secondary'}">${SS.esc(fixture.status || 'Scheduled')}</span></div>
-          <div class="text-center col"><img src="${SS.esc(fixture.awayLogo || '')}" alt="" class="ss-team-badge"><div class="fw-bold mt-2">${SS.esc(fixture.away)}</div></div>
-        </div>
-        <p class="small text-secondary mt-3 mb-0">${fixture.kickoff ? SS.fmtTime(fixture.kickoff) : 'Live fixture'}</p>
-      </div>
-      <div class="alert alert-info small mb-0">Detailed events and statistics are not available from this backup feed, but the live score and team information are current.</div>`;
-    modal.show();
-  }
-
-  function eventIcon(e) {
-    if (e.type === 'Goal') return '<i class="bi bi-record-circle-fill ss-ev-goal"></i>';
-    if (e.type === 'Card') return `<span class="card-dot" style="background:${e.detail === 'Red Card' ? '#ef4444' : '#eab308'}"></span>`;
-    if (e.type === 'subst') return '<i class="bi bi-arrow-left-right text-secondary"></i>';
-    if (e.type === 'Var') return '<i class="bi bi-tv text-secondary"></i>';
-    return '<i class="bi bi-dot text-secondary"></i>';
-  }
-
-  function aiSectionHtml(fixture) {
-    if (!SS.config.aiConfigured) {
-      return '<p class="small text-secondary mb-0">AI odds engine is not configured yet.</p>';
-    }
-    if (!SS.me) {
-      return `<p class="small text-secondary mb-2">Log in to get an AI prediction for this match.</p>
-        <a href="/login.html?next=${encodeURIComponent('/matches.html?open=' + fixture.id)}" class="btn btn-outline-light btn-sm">Log in</a>`;
-    }
-    if (!SS.me.is_admin && SS.me.ai_credits < 1) {
-      return `<p class="small text-secondary mb-2">You need an AI credit to predict this match.</p>
-        <a href="/ai-odds.html" class="btn btn-success btn-sm"><i class="bi bi-stars"></i> Get credits</a>`;
-    }
-    return `<button class="btn btn-success w-100" id="predict-btn">
-      <i class="bi bi-stars"></i> Predict this match with AI <span class="small">(${SS.me.is_admin ? 'admin access' : '1 credit'})</span>
-      </button>
-      <div id="predict-result" class="mt-3"></div>`;
-  }
-
-  function renderPrediction(target, result, fixtureId) {
-    const p = result.probabilities || { home: 0.33, draw: 0.33, away: 0.34 };
-    const homePct = Math.round((p.home || 0) * 100);
-    const drawPct = Math.round((p.draw || 0) * 100);
-    const awayPct = Math.max(0, 100 - homePct - drawPct);
-    const fo = result.fairOdds || {};
-    const conf = Number(result.confidence) || 0;
-    target.innerHTML = `
-      <div class="ss-prob-bar my-2" title="Home ${homePct}% · Draw ${drawPct}% · Away ${awayPct}%">
-        <span class="prob-home" style="width:${homePct}%"></span>
-        <span class="prob-draw" style="width:${drawPct}%"></span>
-        <span class="prob-away" style="width:${awayPct}%"></span>
-      </div>
-      <div class="d-flex justify-content-between small text-secondary mb-2">
-        <span>1 · <strong class="text-success">${fo.home ?? '—'}</strong></span>
-        <span>X · <strong class="text-warning">${fo.draw ?? '—'}</strong></span>
-        <span>2 · <strong class="text-primary">${fo.away ?? '—'}</strong></span>
-      </div>
-      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <span>Best pick: <span class="ss-odds-chip">${SS.esc(result.recommendedPick?.market || '—')} @ ${SS.esc(result.recommendedPick?.odds ?? '—')}</span></span>
-        <span class="badge ${conf >= 7 ? 'text-bg-success' : conf >= 4 ? 'text-bg-warning' : 'text-bg-secondary'}">Confidence ${conf}/10</span>
-      </div>
-      <p class="small mb-1">${SS.esc(result.reasoning || '')}</p>
-      <p class="small text-secondary mb-0"><i class="bi bi-shield-exclamation"></i> ${SS.esc(result.disclaimer || 'AI-generated prediction, not a guarantee. Bet responsibly (18+).')}</p>`;
-  }
-
-  async function openFixture(id) {
-    mmTitle.textContent = 'Match details';
-    mmBody.innerHTML = '<p class="text-secondary"><span class="spinner-border spinner-border-sm"></span> Loading match…</p>';
-    modal.show();
-
-    let fx;
+  async function refreshMarkets() {
     try {
-      fx = await SS.api('/api/matches/' + id);
+      const { matches } = await SS.api('/api/matches');
+      renderMatches(matches);
     } catch (err) {
-      mmBody.innerHTML = `<div class="alert alert-danger mb-0">${SS.esc(err.message)}</div>`;
-      return;
-    }
-
-    mmTitle.textContent = `${fx.home} vs ${fx.away}`;
-    const live = LIVE_STATUSES.includes(fx.status);
-    const finished = fx.homeScore !== null && fx.homeScore !== undefined && !live && fx.status !== 'NS';
-    const centerBadge = live
-      ? `<span class="badge text-bg-danger">${fx.minute ? fx.minute + '&prime; ' : ''}${SS.esc(fx.status)}</span>`
-      : finished
-        ? `<span class="badge text-bg-secondary">Full time · ${SS.esc(fx.status)}</span>`
-        : `<span class="badge text-bg-secondary">Scheduled</span>`;
-
-    const statsHtml = fx.stats.length
-      ? fx.stats.map((s) => {
-          const sum = (s.home || 0) + (s.away || 0);
-          const hPct = sum > 0 ? Math.round(((s.home || 0) / sum) * 100) : 50;
-          return `<div class="ss-stat">
-            <div class="ss-stat-top"><span class="fw-semibold">${SS.esc(s.homeRaw)}</span><span class="ss-stat-name">${SS.esc(s.name)}</span><span class="fw-semibold">${SS.esc(s.awayRaw)}</span></div>
-            <div class="ss-stat-track"><span class="h" style="width:${hPct}%"></span><span class="a" style="width:${100 - hPct}%"></span></div>
-          </div>`;
-        }).join('')
-      : '<p class="small text-secondary mb-0">No statistics available yet.</p>';
-
-    const eventsHtml = fx.events.length
-      ? fx.events.map((e) => {
-          const side = e.team === 'home' ? fx.home : fx.away;
-          const label = e.type === 'Card' ? e.detail : e.type === 'subst' ? 'Substitution' : e.type === 'Var' ? 'VAR' : 'Goal';
-          return `<div class="ss-event">
-            <span class="min">${e.minute ?? '–'}&prime;${e.extra ? '+' + e.extra : ''}</span>
-            ${eventIcon(e)}
-            <span class="flex-grow-1">${SS.esc(label)}${e.player ? ' — ' + SS.esc(e.player) : ''} <span class="text-secondary">(${SS.esc(side)})</span></span>
-          </div>`;
-        }).join('')
-      : '<p class="small text-secondary mb-0">No match events yet.</p>';
-
-    const h2hHtml = fx.h2h.length
-      ? fx.h2h.map((h) => `<div class="ss-h2h-row">
-          <span class="text-secondary small">${h.date ? new Date(h.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</span>
-          <span class="flex-grow-1 px-2 text-secondary small">${SS.esc(h.league)}</span>
-          <span class="fw-semibold text-nowrap">${SS.esc(h.home)} ${h.homeScore ?? '–'}–${h.awayScore ?? '–'} ${SS.esc(h.away)}</span>
-        </div>`).join('')
-      : '<p class="small text-secondary mb-0">No recent meetings found.</p>';
-
-    mmBody.innerHTML = `
-      <div class="text-center mb-1">
-        <div class="small text-secondary mb-2">${SS.esc(fx.league)} · ${SS.esc(fx.country)}${fx.demo ? ' · demo data' : ''}</div>
-        <div class="d-flex justify-content-between align-items-center col-lg-8 mx-auto">
-          <div class="text-center col">
-            ${fx.homeLogo ? `<img src="${SS.esc(fx.homeLogo)}" alt="" class="ss-team-badge mb-1">` : ''}
-            <div class="fw-bold">${SS.esc(fx.home)}</div>
-          </div>
-          <div class="col-auto px-3">
-            ${live || finished ? `<div class="ss-score fs-3">${fx.homeScore} – ${fx.awayScore}</div>` : `<div class="fw-bold">${SS.fmtTime(fx.kickoff)}</div>`}
-            <div class="mt-1">${centerBadge}</div>
-          </div>
-          <div class="text-center col">
-            ${fx.awayLogo ? `<img src="${SS.esc(fx.awayLogo)}" alt="" class="ss-team-badge mb-1">` : ''}
-            <div class="fw-bold">${SS.esc(fx.away)}</div>
-          </div>
-        </div>
-        <div class="small text-secondary mt-2">${SS.esc(fx.venue || '')}${fx.kickoff ? ' · ' + SS.fmtTime(fx.kickoff) : ''}</div>
-      </div>
-
-      <div class="ss-section-label">Match stats</div>
-      ${statsHtml}
-
-      <div class="ss-section-label">Match events</div>
-      ${eventsHtml}
-
-      <div class="ss-section-label">Recent meetings</div>
-      ${h2hHtml}
-
-      <div class="ss-section-label"><i class="bi bi-stars text-success"></i> AI prediction</div>
-      <div id="ai-predict-area">${aiSectionHtml(fx)}</div>`;
-
-    const predictBtn = document.getElementById('predict-btn');
-    if (predictBtn) {
-      predictBtn.addEventListener('click', async () => {
-        predictBtn.disabled = true;
-        predictBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> AI is analysing this fixture…';
-        const target = document.getElementById('predict-result');
-        try {
-          const { result } = await SS.api('/api/ai/predict-fixture', { method: 'POST', body: { fixtureId: fx.id } });
-          renderPrediction(target, result, fx.id);
-          await SS.refreshMe();
-          SS.toast('Prediction ready!');
-        } catch (err) {
-          const needsCredits = /credit/i.test(err.message);
-          target.innerHTML = `<div class="alert alert-danger small mb-2">${SS.esc(err.message)}</div>
-            ${needsCredits ? '<a href="/ai-odds.html" class="btn btn-success btn-sm"><i class="bi bi-stars"></i> Get credits</a>' : ''}`;
-          predictBtn.disabled = false;
-          predictBtn.innerHTML = '<i class="bi bi-stars"></i> Try again <span class="small">(1 credit)</span>';
-        }
-      });
+      list.innerHTML = `<div class="alert alert-danger">${SS.esc(err.message)}</div>`;
     }
   }
+
+  document.getElementById('stake').addEventListener('input', renderSlip);
+  document.getElementById('refresh').addEventListener('click', load);
+  document.getElementById('place-bet').addEventListener('click', async () => {
+    const message = document.getElementById('bet-message');
+    try {
+      const result = await SS.api('/api/bets', {
+        method: 'POST',
+        body: {
+          stake: Number(document.getElementById('stake').value),
+          legs: [...selections.values()].map(({ matchId, selection }) => ({ matchId, selection })),
+        },
+      });
+      message.textContent = `Bet #${result.id} placed. Potential win ${result.potentialPayout}.`;
+      selections.clear();
+      renderSlip();
+    } catch (err) {
+      message.textContent = err.message;
+    }
+  });
+  document.getElementById('save-code').addEventListener('click', async () => {
+    const message = document.getElementById('bet-message');
+    try {
+      const result = await SS.api('/api/booking-codes', {
+        method: 'POST',
+        body: { legs: [...selections.values()].map(({ matchId, selection }) => ({ matchId, selection })) },
+      });
+      message.textContent = `Booking code: ${result.code}`;
+    } catch (err) {
+      message.textContent = err.message;
+    }
+  });
 
   await load();
-  const openId = Number(new URLSearchParams(location.search).get('open'));
-  if (Number.isInteger(openId) && openId > 0) {
-    history.replaceState(null, '', location.pathname);
-    openFixture(openId);
-  }
+  setInterval(refreshMarkets, 1000);
 });

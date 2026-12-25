@@ -2,6 +2,19 @@
 
 SlipSmart is a tenant-aware slips marketplace with user accounts, AI predictions, and role-based tenant management.
 
+## Coursework sportsbook scope
+
+The current demonstration scope is a SportyBet-style simulated betting platform. Matches,
+fixtures, odds, and results are administrator-controlled simulation data. Registration,
+deposits, and withdrawals use Paystack test-mode payment rails. The interface uses SlipSmart
+branding and is not affiliated with SportyBet.
+
+Run the demo with SQLite (`SLIPSMART_DB_PATH` or the default `data/slipsmart.db`). Configure
+`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, and the minor-unit settings from `.env.example`.
+The registration flow activates an account only after a successful Paystack verify or a
+signature-checked webhook. All balance changes are recorded in `ledger_entries`; settlement
+and payment fulfilment are idempotent.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and configure the credentials needed for the services you use. Set `APP_DOMAIN` to the base domain serving tenant subdomains (for example, `slipsmart.example.com`). Set `SUPERADMIN_EMAIL` to the platform administrator's email before starting the server.

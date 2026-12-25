@@ -10,36 +10,32 @@
 </head>
 <body data-page="matches">
   <main class="container py-4">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-      <h3 class="mb-0"><span class="ss-live-dot"></span>Matches</h3>
-      <button id="refresh" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div><h3 class="mb-1">Football matches</h3><p class="text-secondary small mb-0">Live fixtures and available betting markets.</p></div>
+      <button id="refresh" class="btn btn-outline-success btn-sm"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
     </div>
-
-    <div id="demo-banner" class="alert alert-warning d-none">
-      <i class="bi bi-info-circle"></i> <strong>Demo data.</strong> Add your <code>APISPORTS_KEY</code> in the <code>.env</code> file to stream real live fixtures. These sample matches exist so you can explore the platform.
-    </div>
-
-    <ul class="nav nav-pills mb-3">
-      <li class="nav-item"><button class="nav-link active" data-tab="live">Live</button></li>
-      <li class="nav-item"><button class="nav-link" data-tab="today">Today</button></li>
-    </ul>
-
-    <div id="match-list"></div>
-    <p class="small text-secondary mt-2">Fixtures update when you press Refresh. Click any match for details and AI prediction.</p>
-  </main>
-
-  <div class="modal fade" id="match-modal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="mm-title">Match details</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+    <div class="row g-3">
+      <div class="col-lg-8">
+        <h6 class="fw-bold mt-4 mb-2">Betting markets</h6>
+        <div id="match-list"></div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card sticky-top" style="top:5rem">
+          <div class="card-header">Bet slip</div>
+          <div class="card-body">
+            <div id="bet-selections" class="small text-secondary">Select 1, X or 2 to add a leg.</div>
+            <div class="d-flex justify-content-between mt-3"><span>Total odds</span><strong id="total-odds">—</strong></div>
+            <label class="form-label mt-3" for="stake">Stake (minor units)</label>
+            <input id="stake" class="form-control" type="number" min="1" step="1" value="1000">
+            <div class="d-flex justify-content-between mt-2"><span>Potential win</span><strong id="potential-win">—</strong></div>
+            <button id="place-bet" class="btn btn-success w-100 mt-3">Place bet</button>
+            <button id="save-code" class="btn btn-outline-success w-100 mt-2">Save booking code</button>
+            <div id="bet-message" class="small mt-2"></div>
+          </div>
         </div>
-        <div class="modal-body" id="mm-body"></div>
       </div>
     </div>
-  </div>
-
+  </main>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/matches.js"></script>

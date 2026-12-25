@@ -31,6 +31,14 @@ const SERIAL_TABLES = new Set([
   'invite_tokens',
   'provider_usage',
   'provider_config',
+  'leagues',
+  'teams',
+  'players',
+  'matches',
+  'bets',
+  'booking_codes',
+  'kyc_submissions',
+  'withdrawals',
 ]);
 
 function toPostgresSql(sql) {
@@ -92,10 +100,10 @@ async function initialize() {
     const migrations = await pool.query(
       `SELECT name FROM schema_migrations
        WHERE name = ANY($1::TEXT[])`,
-      [['001_initial_postgres.sql', '002_ledger_currency_code.sql']]
+      [['001_initial_postgres.sql', '002_ledger_currency_code.sql', '010_league_season.sql']]
     );
     const applied = new Set(migrations.rows.map((row) => row.name));
-    const missing = ['001_initial_postgres.sql', '002_ledger_currency_code.sql']
+    const missing = ['001_initial_postgres.sql', '002_ledger_currency_code.sql', '010_league_season.sql']
       .filter((name) => !applied.has(name));
     if (missing.length) {
       throw new Error(`Apply the Postgres schema migrations (${missing.join(', ')}) with \`npm run migrate:postgres\` before starting the application.`);

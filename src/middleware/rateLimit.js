@@ -120,8 +120,7 @@ function globalProviderLimit(provider) {
 
 async function connectRateLimitStore() {
   if (process.env.VERCEL && !redisClient) {
-    console.warn('[rate-limit] REDIS_URL not set — falling back to in-memory rate limiting (not shared across serverless instances).');
-    return;
+    throw new Error('REDIS_URL is required on Vercel.');
   }
   if (redisClient && !redisClient.isOpen) {
     try {

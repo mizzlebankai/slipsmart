@@ -96,6 +96,9 @@ function addColumnIfMissing(table, column, definition) {
 
 addColumnIfMissing('users', 'firebase_uid', 'TEXT');
 addColumnIfMissing('users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('users', 'status', "TEXT NOT NULL DEFAULT 'active'");
+addColumnIfMissing('users', 'balance', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('users', 'kyc_status', "TEXT NOT NULL DEFAULT 'unverified'");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_firebase_uid_idx ON users (firebase_uid) WHERE firebase_uid IS NOT NULL');
 addColumnIfMissing('purchases', 'receipt_sent_at', 'INTEGER');
 
@@ -117,7 +120,11 @@ db.exec(`
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
     user_id        INTEGER NOT NULL REFERENCES users(id),
-    type           TEXT NOT NULL CHECK (type IN ('sale', 'payout', 'ai_credit_purchase', 'ai_credit_usage', 'platform_fee', 'credit_allocation')),
+    type           TEXT NOT NULL CHECK (type IN (
+      'sale', 'payout', 'ai_credit_purchase', 'ai_credit_usage', 'platform_fee',
+      'credit_allocation', 'registration_bonus', 'deposit', 'bet_stake', 'bet_payout',
+      'withdrawal_hold', 'withdrawal_refund', 'admin_adjustment'
+    )),
     amount         INTEGER NOT NULL,
     balance_after  INTEGER NOT NULL,
     currency_code  TEXT,
@@ -168,6 +175,158 @@ db.exec(`
     updated_at  TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS payment_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    purpose TEXT NOT NULL CHECK (purpose IN ('registration', 'deposit')),
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    reference TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    paystack_transaction_id TEXT,
+    paid_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS leagues (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+    name        TEXT NOT NULL,
+    country     TEXT NOT NULL DEFAULT '',
+    logo        TEXT NOT NULL DEFAULT '',
+    api_id      TEXT NOT NULL DEFAULT '',
+    season      INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS teams (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+    league_id   INTEGER NOT NULL REFERENCES leagues(id),
+    name        TEXT NOT NULL,
+    short_name  TEXT NOT NULL DEFAULT '',
+    country     TEXT NOT NULL DEFAULT '',
+    logo        TEXT NOT NULL DEFAULT '',
+    api_id      TEXT NOT NULL DEFAULT '',
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS players (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id     INTEGER NOT NULL REFERENCES tenants(id),
+    team_id       INTEGER NOT NULL REFERENCES teams(id),
+    name          TEXT NOT NULL,
+    position      TEXT NOT NULL DEFAULT '',
+    jersey_number TEXT NOT NULL DEFAULT '',
+    api_id        TEXT NOT NULL DEFAULT '',
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS match_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id     INTEGER NOT NULL REFERENCES tenants(id),
+    match_id      INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    minute        INTEGER NOT NULL DEFAULT 0,
+    type          TEXT NOT NULL DEFAULT '',
+    team          TEXT NOT NULL DEFAULT '' CHECK (team IN ('home', 'away')),
+    player_id     INTEGER,
+    player_name   TEXT NOT NULL DEFAULT '',
+    detail        TEXT NOT NULL DEFAULT '',
+    occurred      INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    league_id INTEGER REFERENCES leagues(id),
+    home_team TEXT NOT NULL,
+    away_team TEXT NOT NULL,
+    home_team_id INTEGER REFERENCES teams(id),
+    away_team_id INTEGER REFERENCES teams(id),
+    home_odds INTEGER NOT NULL,
+    draw_odds INTEGER NOT NULL,
+    away_odds INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'finished')),
+    result TEXT CHECK (result IN ('home', 'draw', 'away')),
+    kickoff_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS bets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    stake INTEGER NOT NULL,
+    total_odds INTEGER NOT NULL,
+    potential_payout INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'won', 'lost')),
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS bet_legs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bet_id INTEGER NOT NULL REFERENCES bets(id) ON DELETE CASCADE,
+    match_id INTEGER NOT NULL REFERENCES matches(id),
+    selection TEXT NOT NULL CHECK (selection IN ('home', 'draw', 'away')),
+    odds INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'won', 'lost')),
+    UNIQUE (bet_id, match_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS booking_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    code TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS booking_code_legs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_code_id INTEGER NOT NULL REFERENCES booking_codes(id) ON DELETE CASCADE,
+    match_id INTEGER NOT NULL REFERENCES matches(id),
+    selection TEXT NOT NULL CHECK (selection IN ('home', 'draw', 'away')),
+    odds INTEGER NOT NULL,
+    UNIQUE (booking_code_id, match_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS kyc_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    document_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'rejected')),
+    rejection_reason TEXT,
+    created_at INTEGER NOT NULL,
+    reviewed_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS withdrawals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    reference TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed')),
+    transfer_code TEXT,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+  );
+
+  CREATE INDEX IF NOT EXISTS matches_tenant_status_idx ON matches (tenant_id, status);
+  CREATE INDEX IF NOT EXISTS bets_user_status_idx ON bets (user_id, status);
+  CREATE INDEX IF NOT EXISTS payment_events_user_idx ON payment_events (user_id, purpose);
+  CREATE INDEX IF NOT EXISTS withdrawals_user_status_idx ON withdrawals (user_id, status);
+
   CREATE INDEX IF NOT EXISTS provider_usage_provider_date_idx
     ON provider_usage (provider, usage_date);
   CREATE INDEX IF NOT EXISTS provider_usage_tenant_date_idx
@@ -176,7 +335,77 @@ db.exec(`
     ON provider_usage (provider, scope, usage_date) WHERE tenant_id IS NULL;
 `);
 
+addColumnIfMissing('kyc_submissions', 'document_type', 'TEXT');
+addColumnIfMissing('kyc_submissions', 'full_name', 'TEXT');
+addColumnIfMissing('kyc_submissions', 'date_of_birth', 'TEXT');
+addColumnIfMissing('kyc_submissions', 'original_filename', 'TEXT');
+addColumnIfMissing('kyc_submissions', 'mime_type', 'TEXT');
+addColumnIfMissing('kyc_submissions', 'file_size', 'INTEGER');
+addColumnIfMissing('kyc_submissions', 'consent_at', 'INTEGER');
+addColumnIfMissing('kyc_submissions', 'retention_until', 'INTEGER');
+addColumnIfMissing('kyc_submissions', 'deleted_at', 'INTEGER');
+addColumnIfMissing('matches', 'league', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('matches', 'home_team_logo', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('matches', 'away_team_logo', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('matches', 'home_goals', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'away_goals', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'home_corners', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'away_corners', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'minute', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'activity', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('matches', 'scorer', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('matches', 'simulation_started_at', 'INTEGER');
+addColumnIfMissing('matches', 'simulation_duration_ms', 'INTEGER');
+addColumnIfMissing('matches', 'events_json', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('matches', 'home_possession', 'INTEGER NOT NULL DEFAULT 50');
+addColumnIfMissing('matches', 'away_possession', 'INTEGER NOT NULL DEFAULT 50');
+addColumnIfMissing('matches', 'simulation_settled', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'simulation_target', "TEXT NOT NULL DEFAULT 'draw'");
+addColumnIfMissing('leagues', 'season', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('matches', 'league_id', 'INTEGER');
+addColumnIfMissing('matches', 'home_team_id', 'INTEGER');
+addColumnIfMissing('matches', 'away_team_id', 'INTEGER');
 addColumnIfMissing('ledger_entries', 'currency_code', 'TEXT');
+
+db.exec('CREATE INDEX IF NOT EXISTS matches_league_id_idx ON matches (league_id)');
+db.exec('CREATE INDEX IF NOT EXISTS matches_home_team_id_idx ON matches (home_team_id)');
+db.exec('CREATE INDEX IF NOT EXISTS matches_away_team_id_idx ON matches (away_team_id)');
+db.exec('CREATE INDEX IF NOT EXISTS teams_league_id_idx ON teams (league_id)');
+db.exec('CREATE INDEX IF NOT EXISTS players_team_id_idx ON players (team_id)');
+db.exec('CREATE INDEX IF NOT EXISTS match_events_match_id_idx ON match_events (match_id)');
+db.exec('CREATE INDEX IF NOT EXISTS match_events_match_minute_idx ON match_events (match_id, minute)');
+
+const ledgerSchema = db.prepare(
+  "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ledger_entries'"
+).get()?.sql || '';
+if (!ledgerSchema.includes('registration_bonus')) {
+  db.exec(`
+    BEGIN;
+    CREATE TABLE ledger_entries_sportsbook_migration (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id      INTEGER NOT NULL REFERENCES tenants(id),
+      user_id        INTEGER NOT NULL REFERENCES users(id),
+      type           TEXT NOT NULL CHECK (type IN (
+        'sale', 'payout', 'ai_credit_purchase', 'ai_credit_usage', 'platform_fee',
+        'credit_allocation', 'registration_bonus', 'deposit', 'bet_stake', 'bet_payout',
+        'withdrawal_hold', 'withdrawal_refund', 'admin_adjustment'
+      )),
+      amount         INTEGER NOT NULL,
+      balance_after  INTEGER NOT NULL,
+      currency_code  TEXT,
+      reference      TEXT NOT NULL UNIQUE,
+      metadata_json  TEXT NOT NULL DEFAULT '{}',
+      created_at     INTEGER NOT NULL
+    );
+    INSERT INTO ledger_entries_sportsbook_migration
+      (id, tenant_id, user_id, type, amount, balance_after, currency_code, reference, metadata_json, created_at)
+    SELECT id, tenant_id, user_id, type, amount, balance_after, currency_code, reference, metadata_json, created_at
+    FROM ledger_entries;
+    DROP TABLE ledger_entries;
+    ALTER TABLE ledger_entries_sportsbook_migration RENAME TO ledger_entries;
+    COMMIT;
+  `);
+}
 
 const providerDefaults = [
   ['groq', 1000],

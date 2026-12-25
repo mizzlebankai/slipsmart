@@ -54,14 +54,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Logging in…';
       try {
-        if (!SS.firebaseReady) throw new Error('Firebase authentication is not configured.');
-        await firebaseAuth.signInWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value);
-        await firebaseAuth.currentUser.reload();
-        if (!firebaseAuth.currentUser.emailVerified) {
-          showVerificationHelp();
-          return;
+        if (SS.firebaseReady) {
+          await firebaseAuth.signInWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value);
+          await firebaseAuth.currentUser.reload();
+          if (!firebaseAuth.currentUser.emailVerified) {
+            showVerificationHelp();
+            return;
+          }
+          await syncFirebaseUser();
+        } else {
+          await SS.api('/api/auth/login', {
+            method: 'POST',
+            body: {
+              email: document.getElementById('email').value,
+              password: document.getElementById('password').value,
+            },
+          });
         }
-        await syncFirebaseUser();
         location.href = next;
       } catch (err) {
         showError(err.message);
@@ -80,14 +89,32 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Creating account…';
       try {
-        if (!SS.firebaseReady) throw new Error('Firebase authentication is not configured.');
-        const credential = await firebaseAuth.createUserWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value);
-        await credential.user.updateProfile({ displayName: document.getElementById('name').value.trim() });
-        await credential.user.sendEmailVerification();
-        await firebaseAuth.signOut();
-        showMessage('Account created. Check your email and click the verification link before logging in.');
-        btn.disabled = false;
-        btn.textContent = 'Create account';
+        if (SS.firebaseReady) {
+          const credential = await firebaseAuth.createUserWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value);
+          await credential.user.updateProfile({ displayName: document.getElementById('name').value.trim() });
+          await credential.user.sendEmailVerification();
+          await firebaseAuth.signOut();
+          showMessage('Account created. Check your email, verify it, then log in. Your account is provisioned securely on first login.');
+          btn.disabled = false;
+          btn.textContent = 'Create account';
+        } else {
+          await SS.api('/api/auth/register', {
+            method: 'POST',
+            body: {
+              email: document.getElementById('email').value,
+              name: document.getElementById('name').value,
+              password: document.getElementById('password').value,
+            },
+          });
+          await SS.refreshMe();
+          const payment = await SS.startRegistrationPayment();
+          if (payment) location.href = next;
+          else {
+            showMessage('Account created. Complete the registration payment to activate your wallet.');
+            btn.disabled = false;
+            btn.textContent = 'Create account';
+          }
+        }
       } catch (err) {
         showError(err.message);
         btn.disabled = false;

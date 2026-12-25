@@ -20,6 +20,7 @@ const authRoutes = require('./src/routes/auth');
 const matchesRoutes = require('./src/routes/matches');
 const slipsRoutes = require('./src/routes/slips');
 const paymentsRoutes = require('./src/routes/payments');
+const sportsbookRoutes = require('./src/routes/sportsbook');
 const aiRoutes = require('./src/routes/ai');
 const superadminRoutes = require('./src/routes/superadmin');
 const subadminRoutes = require('./src/routes/subadmin');
@@ -32,6 +33,7 @@ const { fulfillPurchase, getCreditPacks } = paymentsRoutes;
 const app = express();
 const PORT = process.env.PORT || 3000;
 const SUPERADMIN_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+const demoMode = process.env.DEMO_MODE !== 'false';
 
 function positiveIntegerEnv(name, fallback) {
   const raw = process.env[name];
@@ -94,6 +96,33 @@ app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), asy
   res.json({ ok: true });
 });
 
+app.post('/api/webhooks/paystack', express.raw({ type: 'application/json' }), async (req, res) => {
+  const signature = req.headers['x-paystack-signature'];
+  const raw = req.body instanceof Buffer ? req.body.toString('utf8') : '';
+  if (!paystack.verifyWebhookSignature(raw, signature)) return res.status(401).json({ error: 'Bad signature' });
+  let event;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return res.status(400).json({ error: 'Invalid JSON' });
+  }
+  if (event.event === 'charge.success') {
+    const reference = event.data?.reference;
+    const payment = reference
+      ? await db.prepare('SELECT purpose, amount, currency FROM payment_events WHERE reference = ?').get(reference)
+      : null;
+    if (payment) {
+      await sportsbookRoutes.fulfillPayment(reference, {
+        purpose: payment.purpose,
+        amount: event.data.amount,
+        currency: event.data.currency || payment.currency,
+        transactionId: event.data.id,
+      });
+    }
+  }
+  res.json({ ok: true });
+});
+
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -105,13 +134,13 @@ app.get('/api/config', async (req, res) => {
     siteName: 'SlipSmart',
     environment: process.env.NODE_ENV || 'development',
     currency: 'GHS',
-    paystackPublicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+    paystackPublicKey: paystack.isConfigured() ? process.env.PAYSTACK_PUBLIC_KEY : '',
     paystackEnabled: paystack.isConfigured(),
-    demoPayments: !paystack.isConfigured() && process.env.NODE_ENV !== 'production',
-    aiConfigured: aiProvider.isConfigured(),
+    demoPayments: false,
+    aiConfigured: !demoMode && aiProvider.isConfigured(),
     features: {
-      ai: aiProvider.isConfigured(),
-      liveMatches: Boolean(
+      ai: !demoMode && aiProvider.isConfigured(),
+      liveMatches: !demoMode && Boolean(
         process.env.APIFOOTBALL_KEY
         || process.env.APISPORTS_KEY
         || process.env.FOOTBALL_DATA_KEY
@@ -119,16 +148,17 @@ app.get('/api/config', async (req, res) => {
       ),
     },
     providers: {
-      ai: ['groq', 'gemini'],
-      football: ['api_football', 'football_data'],
+      ai: demoMode ? [] : ['groq', 'gemini'],
+      football: demoMode ? [] : ['api_football', 'football_data'],
     },
-    firebaseConfigured: firebase.isConfigured(),
-    firebaseConfig: firebase.clientConfig(),
+    firebaseConfigured: !demoMode && firebase.isConfigured(),
+    firebaseConfig: demoMode ? {} : firebase.clientConfig(),
     creditPacks: await getCreditPacks(defaultTenant.id),
   });
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api', sportsbookRoutes);
 app.use('/api/matches', matchesRoutes);
 app.use('/api/slips', slipsRoutes);
 app.use('/api/payments', paymentsRoutes);
@@ -266,18 +296,20 @@ async function ensureSuperadmin() {
 
 function logStartup() {
   console.log(`SlipSmart running → http://localhost:${PORT}`);
-  if (!paystack.isConfigured()) console.log('Paystack keys not set — demo payments are enabled (no real money).');
+  if (!paystack.isConfigured()) console.log('Paystack test-mode keys not set — payment initialization is disabled.');
   if (!email.isConfigured()) console.log('Receipt email not configured — add RESEND_API_KEY and a verified RECEIPT_FROM address.');
   if (!aiProvider.isConfigured()) console.log('GROQ_API_KEY and GEMINI_API_KEY are not set — AI odds generation is disabled.');
   if (!process.env.APISPORTS_KEY) console.log('APISPORTS_KEY not set — matches page shows demo fixtures.');
 }
 
 let runtimeInitialization;
+let matchSimulationTimer;
 
 function initializeRuntime() {
   if (!runtimeInitialization) {
     runtimeInitialization = (async () => {
       await db.initialize();
+      await sportsbookRoutes.cleanupExpiredKyc();
       await connectRateLimitStore();
       await ensureSuperadmin();
     })().catch((error) => {
@@ -290,6 +322,14 @@ function initializeRuntime() {
 
 async function startServer() {
   await initializeRuntime();
+  if (!matchSimulationTimer) {
+    matchSimulationTimer = setInterval(() => {
+      sportsbookRoutes.syncMatchSimulation().catch((error) => {
+        console.error('[match simulation]', error.message);
+      });
+    }, 1000);
+    matchSimulationTimer.unref();
+  }
   return new Promise((resolve, reject) => {
     const server = app.listen(PORT);
     server.once('listening', () => {

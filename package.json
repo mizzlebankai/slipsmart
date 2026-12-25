@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "node --watch-path=server.js --watch-path=src server.js",
     "test": "node --test",
     "migrate:postgres": "node scripts/migrate-postgres.js",
     "import:sqlite-to-postgres": "node scripts/import-sqlite-to-postgres.js"

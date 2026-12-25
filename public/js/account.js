@@ -9,48 +9,67 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('acc-name').textContent = SS.me.name;
   document.getElementById('acc-email').textContent = SS.me.email;
-  document.getElementById('acc-credits').textContent = SS.me.ai_credits;
-
-  const rows = document.getElementById('purchase-rows');
-  const modal = new bootstrap.Modal(document.getElementById('slip-modal'));
-
-  const [{ purchases }, { slips }] = await Promise.all([
-    SS.api('/api/payments/mine'),
-    SS.api('/api/slips/purchased/mine'),
-  ]);
-
-  document.getElementById('acc-purchases').textContent =
-    purchases.filter((p) => p.status === 'completed').length;
-
-  const slipById = new Map(slips.map((s) => [s.id, s]));
-  const packLabel = (id) => (SS.config.creditPacks.find((p) => p.id === id) || {}).label || 'AI credits';
-
-  if (!purchases.length) {
-    rows.innerHTML = '<tr><td colspan="6" class="text-secondary">No purchases yet. <a href="/slips.html">Browse slips</a> or <a href="/ai-odds.html">get AI credits</a>.</td></tr>';
-  } else {
-    rows.innerHTML = purchases.map((p) => {
-      const item = p.slipId
-        ? `Slip #${p.slipId}${slipById.has(p.slipId) ? ' — ' + SS.esc(slipById.get(p.slipId).title) : ''}`
-        : SS.esc(packLabel(p.packId));
-      const canView = p.status === 'completed' && p.slipId && slipById.has(p.slipId);
-      return `
-      <tr>
-        <td>${item}</td>
-        <td class="small text-secondary">${SS.esc(p.reference)}</td>
-        <td>${SS.ghs(p.amount / 100)}</td>
-        <td><span class="badge ${p.status === 'completed' ? 'text-bg-success' : p.status === 'pending' ? 'text-bg-warning' : 'text-bg-secondary'}">${SS.esc(p.status)}</span></td>
-        <td class="small text-secondary">${new Date(p.createdAt).toLocaleString()}</td>
-        <td>${canView ? `<button class="btn btn-sm btn-outline-success" data-slip="${p.slipId}">View</button>` : ''}</td>
-      </tr>`;
-    }).join('');
-
-    rows.querySelectorAll('[data-slip]').forEach((btn) =>
-      btn.addEventListener('click', () => {
-        const slip = slipById.get(Number(btn.dataset.slip));
-        document.getElementById('modal-title').textContent = slip.title;
-        document.getElementById('modal-body').textContent = slip.content || 'No selections added yet.';
-        modal.show();
-      })
-    );
+  const errorBox = document.getElementById('wallet-error');
+  async function loadWallet() {
+    const wallet = await SS.api('/api/wallet');
+    document.getElementById('acc-balance').textContent = (wallet.balance / 100).toFixed(2);
+    document.getElementById('acc-kyc').textContent = `KYC ${wallet.kycStatus}`;
+    document.getElementById('ledger-rows').innerHTML = wallet.entries.length
+      ? wallet.entries.map((entry) => `<tr>
+          <td>${SS.esc(entry.type)}</td>
+          <td class="small text-secondary">${SS.esc(entry.reference)}</td>
+          <td class="text-end">${(entry.amount / 100).toFixed(2)}</td>
+          <td class="text-end">${(entry.balance_after / 100).toFixed(2)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="4" class="text-secondary">No ledger entries yet.</td></tr>';
   }
+  await loadWallet();
+
+  document.getElementById('deposit-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const amountGhs = Number(document.getElementById('deposit-amount').value);
+      await SS.startDepositPayment(Math.round(amountGhs * 100));
+      await loadWallet();
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove('d-none');
+    }
+  });
+
+  document.getElementById('withdraw-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const amountGhs = Number(document.getElementById('withdraw-amount').value);
+      await SS.api('/api/withdrawals', {
+        method: 'POST',
+        body: { amount: Math.round(amountGhs * 100) },
+      });
+      await loadWallet();
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove('d-none');
+    }
+  });
+
+  document.getElementById('kyc-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const form = new FormData();
+      form.append('fullName', document.getElementById('kyc-full-name').value);
+      form.append('dateOfBirth', document.getElementById('kyc-dob').value);
+      form.append('documentType', document.getElementById('kyc-document-type').value);
+      form.append('document', document.getElementById('kyc-document').files[0]);
+      form.append('consent', document.getElementById('kyc-consent').checked ? 'true' : 'false');
+      await SS.api('/api/kyc', { method: 'POST', form });
+      await loadWallet();
+      document.getElementById('kyc-form').reset();
+      errorBox.className = 'alert alert-success mt-3 mb-0';
+      errorBox.textContent = 'KYC document submitted. An administrator will review it.';
+      errorBox.classList.remove('d-none');
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove('d-none');
+    }
+  });
 });

@@ -1,4 +1,4 @@
-const API_KEY = process.env.FOOTBALL_DATA_API_KEY;
+const API_KEY = process.env.FOOTBALL_DATA_KEY || process.env.FOOTBALL_DATA_API_KEY;
 const BASE = 'https://api.football-data.org/v4';
 
 function normalize(match) {

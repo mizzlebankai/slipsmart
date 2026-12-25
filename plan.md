@@ -1,178 +1,463 @@
-# SlipSmart: Design and How It Works
+# SlipSmart: Current State and Production Plan
 
 ## Purpose
 
-SlipSmart is a web platform for browsing live football matches, buying tipster-created betting slips, and generating AI-assisted odds from a fixture screenshot or match. The home page introduces these three capabilities and directs visitors to the relevant pages.
+SlipSmart is a football betting and wallet platform with:
 
-This document describes the implementation currently in the repository. It is an architecture and behavior overview, not a guarantee that odds or predictions are accurate.
+- Firebase account creation and verified-email login
+- Real Paystack deposits and withdrawals
+- Manual KYC review by administrators
+- Admin-controlled football matches and bet settlement
+- Live football fixture feeds
+- Wallet balances and append-only ledger records
+- AI-assisted odds and booking-code tools
 
-## Home page design
+This document records what is implemented, what is verified, and what remains before
+production launch.
 
-The home page is `public/index.html`. It is built from a few clear sections:
+## Current working functions
 
-1. **Hero and primary actions** — Introduces the service and links to the slip marketplace and AI odds page.
-2. **Live matches** — A horizontally scrolling strip for up to eight current matches, with a link to the full matches page.
-3. **Latest slips** — A three-card preview of currently listed slips, with a link to browse the full marketplace.
-4. **How it works** — Three cards explain purchasing a slip, uploading a screenshot, and receiving AI odds.
+The following functions are implemented in the repository and have been exercised by
+the current test suite or live server checks.
 
-The HTML supplies the page structure and empty containers for dynamic content. The shared navigation and footer are inserted at runtime by `public/js/app.js`; the home page itself does not hard-code either one.
+### Authentication and accounts
 
-### Visual system
+- Firebase account creation with email/password
+- Firebase email verification
+- Firebase login and ID-token session synchronization
+- Database account provisioning on first verified login
+- Tenant-scoped user lookup
+- Local password login fallback for development/test
+- Logout and session expiry
+- Superadmin bootstrap and invite handling
+- Admin email allow-list and role assignment
+- Banned-user enforcement
 
-The page uses Bootstrap 5.3 for its responsive grid, spacing, cards, and buttons, plus Bootstrap Icons for visual cues. `public/css/style.css` defines SlipSmart-specific colors and components:
+Status: implemented. Firebase account creation/login, database provisioning, and server
+health have been checked. Full browser acceptance remains.
 
-- Dark navy surfaces and subtle background gradients establish a sports/analytics look.
-- Bright green is used for primary actions and positive emphasis; cyan is a secondary highlight.
-- A light theme is also supported. The selected theme is stored in browser local storage.
-- Cards, live indicators, odds chips, and match strips share styling across the site's pages.
-- The Bootstrap grid stacks the feature cards on narrow screens, while the live match strip scrolls horizontally.
+### Wallet and payments
 
-## Browser-side startup and page behavior
+- Create a pending Paystack registration or deposit payment event
+- Initialize real Paystack transactions
+- Verify Paystack transactions
+- Idempotent payment fulfilment
+- Credit a deposit to the user balance
+- Write append-only wallet ledger entries
+- Show wallet balance and recent ledger history
+- Registration activation and starting wallet bonus
+- Paystack withdrawal transfer support
+- Withdrawal hold and rejection refund
 
-The home page loads Bootstrap's JavaScript bundle, then the shared frontend module (`public/js/app.js`) and the home-page module (`public/js/home.js`).
+Status: live Paystack initialization is verified with the configured live keys.
+Browser checkout, callback verification, webhook verification, and real-money acceptance
+testing still require controlled production/staging checks.
 
-1. `SS.init()` requests `/api/config` to read feature/payment configuration.
-2. If configured, it initializes Firebase Authentication and waits for the auth state.
-3. It requests `/api/auth/me` to determine the current user and account details.
-4. It renders the shared navigation and footer. The navigation adapts to the user (for example, sign-in/register links for guests, or account/admin links for signed-in users) and contains the theme toggle.
-5. The home module fetches live matches from `/api/matches/live` and slip listings from `/api/slips`.
-6. It renders up to eight matches and three slips into `#live-strip` and `#featured-slips`. A match links to its detail on the matches page; a slip links to its marketplace entry.
-7. Empty results and failed requests are displayed in the relevant section rather than silently hidden.
+### Manual KYC
 
-Shared API calls include same-origin credentials, send Firebase ID tokens when Firebase authentication is active, parse JSON responses, and expose API errors. Dynamic text is escaped before it is inserted into HTML.
+- Upload PDF, JPEG, or PNG documents up to 5 MB
+- Required full name, date of birth, document type, and consent
+- Reject users under 18
+- Store a random server-side filename
+- Keep documents outside the public directory
+- Create a pending KYC submission
+- Admin can view the private document through an authenticated endpoint
+- Admin can verify or reject with a reason
+- Rejected users can submit again
+- Withdrawals require verified KYC
+- Audit log records review decisions
+- KYC records contain consent and retention timestamps
+- Startup deletes expired KYC documents and marks them deleted
 
-The home page loads its featured matches and slips once per page load; the live strip is not continuously refreshed by a timer.
+Status: implemented and covered by the sportsbook test. PostgreSQL columns are applied.
+Production object storage, malware scanning, and retention-policy review remain.
 
-## Main user journeys
+### Match and betting functions
 
-### Browse live matches
+- Create admin-controlled matches
+- Select live leagues, teams, and emblems from API-Football, with Football-Data.org
+  fallback
+- Search competitions by typed league name and choose among country-specific matches
+- Persist provider-backed leagues, teams, and squads in tenant-scoped tables and use
+  database IDs for match references
+- Load squads only when needed for match events
+- Store selected league and team emblems with each match
+- Choose the simulation winner (`home`, `draw`, or `away`) at match creation
+- Set match status (`scheduled`, `live`, `finished`)
+- Start an automatic live match simulation
+- Advance the match minute and countdown
+- Generate a seeded, minute-based event schedule with a scoreline matching the
+  configured simulation target
+- Generate goals with current squad players when provider rosters are available
+- Generate corners, shots, saves, fouls, cards, substitutions, offsides, and injuries
+- Track match events and possession
+- Render event markers on a simulated football field
+- Auto-finish the simulation from the configured duration
+- Derive the final result from goals generated during the live simulation
+- Disable manual result setting (`POST /api/admin/matches/:id/result` returns `405`)
+- Atomically settle pending bets
+- Freeze leg odds at bet placement
+- Place single or accumulator bets
+- Reject insufficient balance or finished matches
+- Debit stake and write a ledger entry
+- Credit winning payouts with a unique reference
+- Create and load booking codes
+- Expire booking codes
+- Show current betting markets
 
-- The browser requests `GET /api/matches/live`.
-- The server delegates to the football data service. With an API-Sports key, it uses API-Sports and caches live results briefly; without a key, it returns configured demo fixtures.
-- The home page displays the results. Selecting a match takes the user to `/matches.html` with that match's ID so the matches page can open its details.
-- The full matches page also has routes for today's fixtures, match detail, and source status.
+Status: implemented and covered by tests. The admin dashboard syncs current league and
+team data from API-Football and falls back to Football-Data.org; cached records remain
+available when providers are unavailable. Squad data is fetched on demand and used to
+assign generated scorers. Team/league foreign keys use local database IDs. The public
+home and matches pages display only admin-created matches. The simulation stores goals,
+corners, minute, activity, scorers, possession, event timeline, countdown, and
+settlement state.
 
-### Browse and buy a slip
+### Live football data
 
-- The browser requests `GET /api/slips`; the server returns active slips with public summary information and whether the signed-in user owns each one.
-- Full slip content is returned only to a user who has completed a purchase for that slip (or to an admin).
-- Purchasing requires login. The frontend asks the server to create a pending purchase reference, then opens Paystack checkout when configured.
-- In local/non-production environments without Paystack configuration, the app can offer a simulated payment. Demo payments are disabled in production.
-- On successful payment verification or a valid Paystack webhook, the server marks the purchase complete, grants any included AI credits, and attempts to send a receipt.
-- Purchased slips are available from the account page.
+- Fetch live and today's fixtures from API-Sports
+- Fetch live/today fixtures through the provider fallback service
+- Retrieve current competition, team, and squad records from the configured providers
+- Cache provider responses
+- Return source and availability metadata
+- Display live API fixtures only in the admin dashboard
 
-### Generate AI odds
+Status: live API-Sports response verified. The live feed is separate from
+admin-controlled betting markets and is not mixed into the public home or matches
+pages.
 
-- The AI odds page supports uploading a match screenshot; the AI route also supports predictions for an individual fixture.
-- AI generation requires an authenticated user and an available credit, except for admins. Screenshot uploads are limited to supported image formats and a maximum size of 1 MB.
-- Groq is the primary AI provider for text and vision requests. Gemini is the fallback when Groq reports a quota/capacity error or an unsupported model/request; authentication errors are surfaced rather than hidden by fallback.
-- On success, the server stores screenshot-generation history and deducts one credit from non-admin users. The interface can show the generated odds, picks, and confidence information described by the product.
-- Screenshot files are temporary inputs, not retained user uploads. The server deletes them after successful or failed generation. Vercel deployments use temporary filesystem storage; no screenshot object-storage bucket is planned.
-- AI requests are rate-limited per user and tenant. The feature needs an AI provider key; AI credits can be purchased through the payment flow.
+### Admin functions
 
-## Application structure
+- Create matches
+- Choose the simulation winner
+- Start automatic live match simulations
+- Review generated results and match events; manual result entry is disabled
+- Review KYC queue
+- View private KYC documents
+- Approve or reject KYC
+- Review withdrawals
+- Approve or reject withdrawals
+- View payment events
+- View audit logs
 
-| Area | Responsibility |
-|---|---|
-| `public/*.html` | Static page structures for the home, matches, slips, account, auth, admin, and AI odds pages |
-| `public/js/app.js` | Shared API client, user/config state, authentication setup, navigation/footer, theme, and payment checkout |
-| `public/js/home.js` | Fetches and renders home-page live matches and featured slips |
-| `public/css/style.css` | Shared responsive styles and theme variables |
-| `server.js` | Express app setup, API route mounting, webhook handling, static file serving, and health/config endpoints |
-| `src/routes/` | HTTP handlers for auth, matches, slips, payments, and AI features |
-| `src/services/` | Integrations with football data, Groq/Gemini, Firebase, Paystack, and email |
-| `src/middleware/` | Tenant resolution and API/provider rate limits |
-| `src/db.js` | Current SQLite schema, migrations, and default application settings |
+Status: implemented. The admin dashboard shows live API fixtures separately from
+admin-created matches, syncs current team catalogs, and lets the administrator choose
+the simulation target.
 
-SQLite stores users, sessions, slips, purchases, settings, and AI generation records in local development and tests when `DATABASE_URL` is unset. With `DATABASE_URL` configured (and outside tests or an explicit SQLite override), the async application database layer uses Postgres. The Vercel-compatible Express app initializes the selected database before handling requests. Express serves the static frontend from `public/` and exposes the backend under `/api`.
+### AI and marketplace functions
 
-## Deployment and database migration plan
+- AI odds generation
+- AI provider fallback
+- AI credit metering
+- Screenshot upload and temporary cleanup
+- Slip marketplace create/list/purchase
+- Purchased-slip access
+- Receipt email support
 
-### Target architecture
+Status: implemented, but these functions are separate from the core betting flow and
+require provider keys.
 
-The planned deployment is:
+### Superadmin and tenant functions
 
-- **Vercel** serves the static frontend from `public/` and runs the Express API as serverless functions under `/api/*`.
-- **Supabase Postgres** stores durable application data currently held in local SQLite.
-- **Firebase Auth remains in place** for authentication and Firebase user profiles. Supabase is not a Firebase Auth migration.
-- Tenants without custom domains use path-based URLs such as `https://<project>.vercel.app/t/<tenant-slug>`.
-- Screenshot uploads stay temporary and are deleted after generation. **Supabase Storage is not required** for this flow.
+- Create, list, and disable tenants
+- Assign tenant ownership
+- Impersonate tenants
+- Allocate tenant AI credits
+- View provider usage and audit logs
 
-The runtime and database portions of this architecture are implemented and have passed focused live Supabase checks. Vercel preview deployment, importing existing production data, and production cutover have not been completed. Do not route production traffic to Vercel until the remaining readiness gates below pass.
+Status: implemented. Multi-tenancy remains available in the repository but is not the
+primary user flow.
 
-### Current migration status — 2026-10-16
+## Verified baseline
 
-- Supabase migrations `001_initial_postgres.sql` and `002_ledger_currency_code.sql` are applied and recorded in `schema_migrations`. The second migration added `ledger_entries.currency_code` and backfilled it from existing `metadata_json.currency` values where present.
-- The app uses the Supabase transaction-pooler `DATABASE_URL` at runtime. Migration tooling uses `DIRECT_URL`; the direct hostname was IPv6-only from the current development environment, so migrations were applied manually in the Supabase SQL Editor.
-- SQLite remains available for tests and local development. The Postgres adapter, async route/database calls, atomic transactions, versioned schema/import tooling, Vercel Express export, and Redis-backed shared rate limiting are implemented.
-- Live Postgres checks passed for local password signup/login and `/api/auth/me`, superadmin tenant creation/listing, slip create/list, mocked AI generation persistence, simulated payment fulfillment with a `GHS` ledger currency code, and the sixth AI request returning HTTP 429. Temporary check records were removed afterward.
-- These were focused integration checks, not a complete production-flow acceptance test. Firebase authentication was disabled only for the local password-auth check; AI used a mock; payment fulfillment was simulated without contacting Paystack. Firebase token flows, real AI provider calls, and Paystack test-mode verification remain to be exercised.
-- `npm test`: 23 passed, 0 failed after the Redis initialization-order fix and ledger-currency changes.
-- The Redis credential was shared during setup; rotate it before production use and update local/deployment environment variables.
-- Existing SQLite production data has not been imported or reconciled. No Vercel preview or production cutover has occurred.
+- Previous full test suite: 28 tests passed, 0 failed; this predates the latest provider fixes.
+- Latest targeted football-provider and sportsbook tests: 10 passed, 0 failed.
+- Server health: `/health` returns `{"ok":true}`.
+- `/api/config` reports Firebase and live Paystack enabled.
+- Live API-Sports fixture request returns real fixture data.
+- PostgreSQL payment, match, betting, withdrawal, and KYC tables exist.
+- PostgreSQL migrations `001`–`010` are applied to the configured database.
+- PostgreSQL startup now checks for migration `010_league_season.sql`; SQLite applies
+  the season column at startup.
+- Production match simulation columns are verified in the `matches` table.
+- Production league, team, player, and match-event schema is available.
+- Server health responds after restart with the scoped development watcher.
 
-### Work plan
+## Account creation design
 
-1. **Baseline and protect current data**
-   - **Status: Partially complete.** A baseline suite was recorded and `.env` is ignored by Git. Back up the production SQLite database, including WAL data, before importing or cutting over.
-   - Record the current SQLite schema, migrations, environment requirements, and working test baseline.
-   - Back up the SQLite database, including WAL data, before schema or data-migration work.
-   - Keep credentials and local data out of Git and deployment bundles; use platform environment variables for secrets.
+The current production account flow is:
 
-2. **Move the application database from SQLite to Postgres**
-   - **Status: Implemented and live-checked against Supabase.** The complete automated suite passes on SQLite; continue exercising the remaining production-auth/provider/payment flows before cutover.
-   - Inventory all SQL calls in routes, middleware, services, startup/bootstrap code, tests, and provider-usage logic.
-   - Replace the synchronous `node:sqlite` access pattern with an async Postgres data layer. This requires updating callers and transaction boundaries; it is not a connection-string-only change.
-   - Create versioned Postgres migrations for tenants, users, sessions, slips, purchases, settings, AI generations, ledger entries, audit logs, invites, and provider usage/configuration. Preserve constraints, indexes, tenant scoping, and atomic credit/payment operations.
-   - Adapt SQLite-specific behavior such as `?` placeholders, `lastInsertRowid`, `BEGIN IMMEDIATE`, `PRAGMA` schema checks, and conflict/update expressions to Postgres semantics.
-   - Use Supabase's serverless-appropriate pooled connection method for Vercel; keep database credentials server-side only.
+1. The user creates a Firebase email/password account.
+2. Firebase sends an email verification link.
+3. The user verifies the email.
+4. The user logs in.
+5. The browser sends the Firebase ID token to `/api/auth/sync`.
+6. The server verifies the token and creates the database account if absent.
+7. The server writes the Firebase UID, email, display name, tenant ID, role, and default
+   account values.
+8. The user receives a database session or continues using Firebase token auth.
 
-3. **Migrate and verify existing records**
-   - **Status: Tooling implemented; production data import not run.** Use a backed-up SQLite source and an empty, non-production Supabase target for the first import and reconciliation.
-   - Build a repeatable SQLite-to-Postgres import that preserves primary keys, Firebase UIDs, tenant relationships, balances, purchase/payment references, audit history, and session expiry data.
-   - Import into a non-production Supabase project first. Compare table counts, balances, tenant ownership, key relationships, and representative API behavior.
-   - Plan a short write freeze for final export/import and verify the Postgres identity sequences before cutover. Keep the untouched SQLite backup for rollback.
+The database account is created only after Firebase verifies the email. This prevents
+unverified Firebase accounts from becoming application users.
 
-4. **Make API runtime safe for Vercel**
-   - **Status: Implemented; preview deployment still required.** Redis connection and limiter initialization order was verified against the configured Redis service.
-   - Add a Vercel-compatible Express entrypoint that exports the app without starting a long-lived listener on import. Move startup-only work (rate-limit store connection and superadmin bootstrap) into a serverless-safe, idempotent initialization path.
-   - Confirm every route uses persistent Postgres rather than instance-local state. Configure a shared rate-limit store for serverless instances instead of relying on per-process memory.
-   - Keep screenshot processing on temporary filesystem storage, delete files in all success/error paths, and verify Vercel request-size and execution-time limits against the 1 MB upload limit and AI provider latency.
+### Account creation safeguards
 
-5. **Configure Vercel frontend and API**
-   - **Status: Configuration added; not deployed or preview-tested.**
-   - Configure Vercel to serve the static frontend from `public/` and route `/api/*` requests to the Express app without changing same-origin browser API calls.
-   - Verify authentication, cookies, Firebase token calls, redirects, Paystack return/webhook URLs, path-based tenant URLs, and custom-domain/tenant resolution on the Vercel domain.
+- Keep email verification mandatory.
+- Generate a random or server-managed password for local database records.
+- Do not trust display name or role claims from the browser.
+- Use the server's `ADMIN_EMAILS` allow-list for administrator assignment.
+- Use a database uniqueness constraint on Firebase UID and email.
+- Handle concurrent first-login provisioning without duplicate users.
+- Record account creation in the audit log.
+- Add a server endpoint for account provisioning instead of allowing provisioning to
+  happen implicitly in every authenticated request.
 
-6. **Configure production environment and security**
-   - **Status: Local placeholders and deployment guidance exist; production settings are not verified.** Rotate the Redis credential shared during setup before placing it in production.
-   - Set production secrets in Vercel environment variables; keep Supabase credentials and provider/payment/email secrets server-side.
-   - Preserve Firebase Auth and configure Firebase Admin credentials securely for Vercel.
-   - Set production `NODE_ENV`, strong session/impersonation secrets, provider/payment/email keys, Supabase connection details, and shared rate-limit storage as applicable.
-   - Ensure `.env`, service-account JSON, local SQLite files, uploads, and scratch artifacts are excluded from Git and deployment bundles. Rotate any credential that has been exposed in a tracked file or deployment artifact.
+## Manual match simulation model
 
-7. **Test, stage, and cut over**
-   - **Status: Focused local/live Supabase checks complete; full staging and cutover remain.**
-   - Run the full unit/integration suite against both SQLite test fixtures and a disposable Postgres database.
-   - Test signup/login, Firebase auth, tenant isolation, invites, credit allocation/use, slips and purchases, Paystack webhooks, AI fallback, screenshot cleanup, rate limiting, and admin flows on Vercel.
-   - Deploy preview environments first, inspect logs and health checks, then schedule the final data import and production cutover.
-   - Retain the SQLite backup and a documented rollback path until production data and critical flows have been verified.
+The administrator will control a simulated match, while team names and emblems represent
+real teams. The simulation is not a claim that the match or result is real.
 
-### Deployment readiness gates
+### Match data
 
-- The Postgres migration and data reconciliation pass without losing user, tenant, credit, purchase, or audit data.
-- No production request relies on Vercel instance-local SQLite, sessions, uploads, or in-memory rate-limit state.
-- Screenshot uploads are limited to 1 MB, stay within Vercel's request-size limit, and are removed after processing; no object-storage bucket is needed unless upload requirements change.
-- All critical user and admin flows pass on a Vercel preview before DNS or production traffic is switched.
+Each match should store:
 
-## Configuration and operating notes
+- League and season
+- Home team ID
+- Away team ID
+- Kickoff time
+- Match status
+- Market odds
+- Final winner (`home`, `draw`, `away`)
+- Home goals
+- Away goals
+- Home corners
+- Away corners
+- Optional other statistics
+- Admin who created or settled the match
+- Creation and settlement timestamps
 
-The available features depend on server environment configuration:
+The admin chooses a simulation target (`home`, `draw`, or `away`). The server generates
+goals during the live simulation and derives the final winner from those goals. The
+target is enforced by the generated goal totals rather than by a manual result entry.
 
-- `APISPORTS_KEY` enables live football data; demo fixtures are used if it is absent.
-- `GROQ_API_KEY` enables the primary AI provider; `GEMINI_API_KEY` enables the fallback provider.
-- Paystack keys enable real checkout. Without them, demo payments are available only outside production.
-- Firebase configuration enables Firebase authentication; the shared client checks configuration before initializing it.
-- Receipt email requires the configured email service and sender details.
+### Match events
 
-The page's age/responsible-play copy is informational. Betting slips and generated odds are analysis, not guarantees, and the footer explicitly warns users to bet responsibly.
+For a richer official-looking match page, store match events separately:
+
+- Goal
+- Own goal
+- Penalty
+- Yellow card
+- Red card
+- Corner
+- Half-time score
+- Full-time score
+
+The `match_events` table stores event minute, team, event type, detail, player, and
+occurrence state. The live simulation's `events_json` also retains field position for
+rendering the simulated field. Manual result setting is disabled; results come only
+from goals added during the live simulation.
+
+### Market simulation
+
+The admin controls the match result and statistics. The platform can derive markets:
+
+- 1X2: based on goals
+- Exact score: based on goals
+- Both teams to score
+- Over/under goals
+- Total corners
+- Corner handicap
+- Half-time/full-time
+
+The initial implementation should only expose markets that are fully settled by the
+stored match result. Do not offer markets whose result cannot be proven from the
+simulation record.
+
+### Team registry
+
+Create a `teams` table containing:
+
+- Canonical team name
+- Short name
+- Country
+- League
+- Primary emblem URL
+- Optional alternate emblem URL
+- External provider ID
+- Active status
+- Source and attribution
+
+Use real team names and emblems only when the rights and source permit it. Prefer
+official club-provided assets or a licensed football-data provider. Do not copy
+copyrighted emblem files from unknown sites.
+
+### Admin workflow
+
+1. Admin selects a real team for home and away.
+2. Admin enters league, kickoff, odds, and the simulation target.
+3. Admin creates the scheduled match.
+4. Admin starts the live simulation.
+5. The server creates a deterministic event schedule and advances the match clock.
+6. The UI shows countdown, minute, score, possession, event markers, and event history.
+7. At full time, the server derives the result from the generated goal totals.
+8. The selected target must have the most goals, or both teams must have equal goals
+   for a draw.
+9. The server atomically settles pending bets and marks the simulation settled.
+10. Server writes audit records and the match page shows the final score/statistics.
+
+The admin should not be able to edit a settled match without a separate correction
+workflow. Corrections should create an audit entry and reverse/adjust affected bets
+using a controlled process.
+
+## Production storage strategy
+
+### KYC documents
+
+Current development storage:
+
+- Private filesystem directory
+- Random filenames
+- No public static route
+- Authenticated admin-only document endpoint
+- Retention cleanup at startup
+
+Production recommendation:
+
+- Use a private Supabase Storage bucket or an S3-compatible private bucket.
+- Keep the database record with:
+  - Bucket and object key
+  - Original filename
+  - MIME type
+  - File size
+  - Consent timestamp
+  - Retention deadline
+  - Deletion timestamp
+- Generate short-lived signed URLs only for authorized admins.
+- Never expose permanent public URLs.
+- Apply server-side MIME and size checks.
+- Add malware scanning before an admin can view the file.
+- Encrypt at rest and restrict bucket access to the server/service role.
+- Delete the object and update the database record after retention expires.
+- Log document access and KYC decisions.
+- Keep KYC documents separate from public uploads.
+
+Do not use the public `uploads/` directory in production.
+
+### Team emblems
+
+Recommended storage:
+
+- Store team emblem files in a public CDN/object-storage bucket.
+- Store the canonical CDN URL in the `teams` table.
+- Serve optimized PNG/WebP/SVG assets through a CDN.
+- Cache team assets and set long browser cache headers.
+- Preserve attribution/source metadata in the database.
+- Use official or licensed assets only.
+- For a licensed football-data provider, store provider IDs and cache its logo URLs.
+- If the provider's terms prohibit caching, proxy or link according to its policy.
+
+Do not store team emblems in the private KYC bucket.
+
+### Production database
+
+The application already supports PostgreSQL. Production should use:
+
+- Supabase Postgres for durable application records
+- Private object storage for KYC documents
+- Public CDN/object storage for team emblems
+- Redis for shared rate limiting
+- Firebase Auth for identity
+- Vercel or another serverless host for the Express API
+
+## Reached checkpoint
+
+The repository has reached the core sportsbook implementation checkpoint:
+
+- Account, wallet, Paystack, KYC, betting, booking-code, live-fixture, and admin flows
+  are implemented.
+- The admin can choose real leagues, teams, emblems, and player squads from API-Sports
+  data, with the seeded demo fallback.
+- Live simulations start, advance, and auto-finish without a manual result entry.
+- Goals and other events are persisted in `match_events`; field positions remain in
+  `events_json` for the match statistics page.
+- League, team, and squad data refresh from API-Football with Football-Data.org
+  fallback, then persist with local IDs; stale saved data is clearly reported when
+  providers are unavailable.
+- Simulations include scheduled in-game events and target-consistent generated goals;
+  event processing and final settlement are recoverable and concurrency-safe.
+- The public matches page shows only administrator-created matches.
+- The match statistics page displays goals, corners, possession, event history, and
+  the simulated field.
+
+The next implementation phase is match-market definitions and settlement, followed by
+production hardening and staging acceptance.
+
+## Work plan
+
+1. **Complete account provisioning**
+   - Status: implemented; browser acceptance pending.
+   - Add explicit provisioning endpoint and concurrency-safe user creation.
+   - Add account creation audit event.
+
+2. **Complete manual KYC**
+   - Status: implemented locally; production storage pending.
+   - Add private production object storage.
+   - Add malware scanning and signed admin URLs.
+   - Add retention cleanup scheduler.
+   - Add KYC review checklist and rejection categories.
+
+3. **Add team registry**
+   - Status: live provider sync implemented; production provider acceptance and
+     PostgreSQL migration `010` remain.
+   - Added `leagues`, `teams`, and `players` tables with FK links from `matches`.
+   - Admin syncs current leagues and teams from API-Football, falling back to Football-Data.org and then the saved database cache.
+   - API-backed squad data is loaded on demand, normalized, and persisted; demo records are used only when no provider key is configured.
+   - Admin match creation uses tenant-scoped database IDs rather than external provider IDs.
+
+4. **Extend match simulation**
+   - Status: complete.
+   - Live simulation advances through a seeded, minute-based event schedule and auto-finishes after its duration.
+   - Generated scorelines honor the selected simulation target; current squad players are used as scorers when available.
+   - Automatically occurring and admin-added events are persisted in `match_events`; field position remains in `events_json`.
+   - Event processing is transactional, and finished-but-unsettled matches are retried so a restart cannot strand bet settlement.
+   - Manual result setting disabled (`405`); results come only from live goals.
+   - Admin can delete finished matches via `DELETE /api/admin/matches/:id`.
+   - New stats page `match-stats.html` shows goals, corners, possession, event tracker, and simulated field when a match is clicked.
+
+5. **Add match markets**
+   - Status: not started.
+   - Add 1X2, exact score, over/under goals, BTTS, and corners.
+   - Store market definitions and settle only supported markets.
+
+6. **Strengthen payment production flow**
+   - Status: live initialization verified; full flow pending.
+   - Test callback and webhook verification.
+   - Test real deposit and withdrawal in staging.
+   - Add idempotency and reconciliation monitoring.
+
+7. **Production deployment**
+   - Status: not started.
+   - Configure private KYC storage.
+   - Configure public team-emblem CDN.
+   - Configure production Firebase, Paystack, Postgres, Redis, and secrets.
+   - Run staging acceptance and cutover.
+
+## Readiness gates
+
+- A verified Firebase user receives exactly one database account.
+- KYC files are private, signed, scanned, and deleted after retention.
+- Admin can approve/reject KYC with an audit trail.
+- A settled match has immutable goals/corners and a winner derived from the live
+  simulation's goal totals.
+- A simulated match finishes with the selected target as the winner, or a draw
+  when the target is `draw`.
+- Live API fixtures appear only on the admin dashboard; public pages show
+  administrator-created matches.
+- A match correction cannot silently alter settlements.
+- Team emblems are licensed, attributed, and served through a CDN.
+- Every balance change has a unique ledger reference.
+- Live and simulated match feeds are clearly separated.
+- Full staging flow passes:
+  register → verify email → deposit → KYC → bet → admin result → settlement →
+  withdrawal.

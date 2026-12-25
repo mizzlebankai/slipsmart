@@ -5,7 +5,7 @@ window.SS = (() => {
   let branding = null;
   let firebaseReady = false;
   let impersonationToken = sessionStorage.getItem('slipsmart-impersonation-token') || '';
-  let theme = localStorage.getItem('slipsmart-theme') || 'dark';
+  let theme = 'light';
   const tenantPathSlug = (() => {
     const match = window.location.pathname.match(/^\/t\/([^/]+)(?:\/|$)/);
     if (!match) return '';
@@ -57,8 +57,8 @@ window.SS = (() => {
     }
   }
 
-  function applyTheme(nextTheme) {
-    theme = nextTheme === 'light' ? 'light' : 'dark';
+  function applyTheme() {
+    theme = 'light';
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('slipsmart-theme', theme);
   }
@@ -164,6 +164,31 @@ window.SS = (() => {
     return data;
   }
 
+  async function apiBlob(path) {
+    const opts = { method: 'GET', headers: {}, credentials: 'same-origin' };
+    if (tenantSelector && (isDevelopmentHost() || tenantPathSlug)) {
+      opts.headers['X-Tenant-ID'] = tenantSelector;
+    }
+    if (impersonationToken && !path.startsWith('/api/superadmin/')) {
+      opts.headers['X-Impersonate-Tenant'] = impersonationToken;
+    }
+    if (firebaseReady && window.firebaseAuth.currentUser) {
+      opts.headers.Authorization = `Bearer ${await window.firebaseAuth.currentUser.getIdToken()}`;
+    }
+    const res = await fetch(path, opts);
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      try {
+        const data = await res.json();
+        message = data.error || message;
+      } catch {
+        // The response was not JSON.
+      }
+      throw new Error(message);
+    }
+    return res.blob();
+  }
+
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -234,18 +259,22 @@ window.SS = (() => {
 
     let right;
     if (me) {
-      const credits = me.ai_credits > 0
-        ? `<span class="badge rounded-pill text-bg-success me-2" title="AI credits"><i class="bi bi-stars"></i> ${me.ai_credits}</span>`
-        : '';
+      const balance = Number(me.balance || 0) / 100;
+      const wallet = `<a href="${tenantUrl('/account.html')}" class="btn btn-sm ss-wallet-chip">
+        <span>Balance</span><strong>${balance.toFixed(2)}</strong>
+      </a>`;
+      const deposit = me.status === 'active'
+        ? `<a href="${tenantUrl('/account.html')}#deposit" class="btn btn-sm ss-deposit-btn"><i class="bi bi-plus-lg"></i> Deposit</a>`
+        : `<button type="button" class="btn btn-sm ss-deposit-btn" id="ss-activate-account">Activate account</button>`;
       const admin = hasAdminAccess ? `<li><a class="dropdown-item" href="${tenantUrl('/admin.html')}"><i class="bi bi-speedometer2"></i> Admin</a></li>` : '';
       const superadmin = isSuperadmin ? `<li><a class="dropdown-item" href="${tenantUrl('/superadmin.html')}"><i class="bi bi-shield-lock"></i> Superadmin</a></li>` : '';
-      right = `${credits}
+      right = `${wallet}${deposit}
         <div class="dropdown">
           <a class="btn btn-outline-light btn-sm dropdown-toggle" href="#" data-bs-toggle="dropdown">
             <i class="bi bi-person-circle"></i> ${esc(me.name.split(' ')[0])}
           </a>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="${tenantUrl('/account.html')}"><i class="bi bi-bag"></i> My purchases</a></li>
+            <li><a class="dropdown-item" href="${tenantUrl('/account.html')}"><i class="bi bi-wallet2"></i> Wallet & KYC</a></li>
             ${admin}
             ${superadmin}
             <li><hr class="dropdown-divider"></li>
@@ -267,15 +296,12 @@ window.SS = (() => {
           <ul class="navbar-nav me-auto">
             ${link('/', 'Home', 'home')}
             ${link('/matches.html', 'Matches', 'matches')}
-            ${link('/slips.html', 'Slips', 'slips')}
-            ${link('/ai-odds.html', 'AI Odds', 'ai')}
+            ${link('/slips.html', 'My Bets', 'slips')}
+            ${link('/ai-odds.html', 'Booking Code', 'ai')}
             ${adminNavLink}
             ${superadminNavLink}
           </ul>
           <div class="d-flex align-items-center gap-1">
-            <button class="btn btn-sm ss-theme-toggle" id="ss-theme-toggle" type="button" title="Switch theme" aria-label="Switch theme">
-              <i class="bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'}"></i>
-            </button>
             ${right}
           </div>
         </div>
@@ -294,9 +320,13 @@ window.SS = (() => {
       });
     }
 
-    document.getElementById('ss-theme-toggle').addEventListener('click', () => {
-      applyTheme(theme === 'dark' ? 'light' : 'dark');
-      renderNav();
+    document.getElementById('ss-activate-account')?.addEventListener('click', async () => {
+      try {
+        await startRegistrationPayment();
+        await refreshMe();
+      } catch (err) {
+        toast(err.message, 'danger');
+      }
     });
 
     const logout = document.getElementById('ss-logout');
@@ -319,14 +349,14 @@ window.SS = (() => {
         <div class="row">
           <div class="col-lg-6 mb-3">
             <h6 class="fw-bold"><span data-ss-brand-logo><i class="bi bi-ticket-perforated-fill text-success"></i></span> <span data-ss-brand-name>SlipSmart</span></h6>
-            <p class="small mb-1">Expert betting slips and AI-generated odds from any match screenshot.</p>
-            <p class="small text-secondary mb-0">Odds and slips are analysis, not guarantees. Bet responsibly.</p>
+            <p class="small mb-1">Football betting with secure Paystack payments and clear account records.</p>
+            <p class="small text-secondary mb-0">Bet responsibly. You must be 18 or older to use this service.</p>
           </div>
           <div class="col-lg-6 mb-3 text-lg-end">
             <p class="small text-secondary mb-2"><i class="bi bi-shield-exclamation"></i> Strictly 18+. Gambling can be addictive — only stake what you can afford to lose.</p>
-            <a class="small me-3" href="${tenantUrl('/slips.html')}">Buy slips</a>
-            <a class="small me-3" href="${tenantUrl('/ai-odds.html')}">AI odds</a>
-            <a class="small" href="${tenantUrl('/matches.html')}">Live matches</a>
+            <a class="small me-3" href="${tenantUrl('/slips.html')}">My bets</a>
+            <a class="small me-3" href="${tenantUrl('/ai-odds.html')}">Booking code</a>
+            <a class="small" href="${tenantUrl('/matches.html')}">Matches</a>
           </div>
         </div>
         <p class="small text-secondary text-center mb-0">© ${new Date().getFullYear()} SlipSmart. All rights reserved. Built by <a href="https://godport.lawrencecollege.org" target="_blank" rel="noopener noreferrer">Apex Labs</a>.</p>
@@ -358,19 +388,53 @@ window.SS = (() => {
     return false;
   }
 
-  // Creates a pending purchase, then either opens Paystack or falls back to demo pay.
-  // Returns the verify/demo-pay response, or null when the flow was cancelled.
+  async function startPaystackCheckout(initializePath, body = {}) {
+    const ref = await api(initializePath, { method: 'POST', body });
+    if (!window.PaystackPop || typeof window.PaystackPop.setup !== 'function') {
+      throw new Error('Paystack checkout could not load. Disable ad blockers and refresh the page.');
+    }
+    return new Promise((resolve) => {
+      const handler = window.PaystackPop.setup({
+        key: config.paystackPublicKey,
+        email: me.email,
+        amount: ref.amount,
+        currency: ref.currency,
+        ref: ref.reference,
+        callback: (response) => {
+          (async () => {
+            try {
+              const result = await api('/api/payments/verify/' + encodeURIComponent(response.reference));
+              await refreshMe();
+              resolve(result);
+            } catch (err) {
+              alert(err.message);
+              resolve(null);
+            }
+          })();
+        },
+        onClose: () => resolve(null),
+      });
+      handler.openIframe();
+    });
+  }
+
+  async function startRegistrationPayment() {
+    if (!requireLogin()) return null;
+    return startPaystackCheckout('/api/registration/initialize');
+  }
+
+  async function startDepositPayment(amount) {
+    if (!requireLogin()) return null;
+    return startPaystackCheckout('/api/wallet/deposit/initialize', { amount });
+  }
+
+  // Creates a pending purchase and opens the Paystack checkout.
   async function startPayment({ type, slipId, packId }) {
     if (!requireLogin()) return null;
     const ref = await api('/api/payments/reference', { method: 'POST', body: { type, slipId, packId } });
 
     if (!ref.paystackEnabled) {
-      if (ref.demoPayments && confirm('Payment gateway is not configured (demo mode).\nSimulate a successful payment?')) {
-        const done = await api('/api/payments/demo-pay', { method: 'POST', body: { reference: ref.reference } });
-        await refreshMe();
-        return done;
-      }
-      if (!ref.demoPayments) alert('Online payments are not configured yet.');
+      alert('Online payments are not configured yet.');
       return null;
     }
 
@@ -427,6 +491,7 @@ window.SS = (() => {
   return {
     init,
     api,
+    apiBlob,
     get firebaseReady() { return firebaseReady; },
     esc,
     ghs,
@@ -436,6 +501,8 @@ window.SS = (() => {
     refreshMe,
     requireLogin,
     startPayment,
+    startRegistrationPayment,
+    startDepositPayment,
     clearImpersonation,
     stopImpersonating,
     get me() { return me; },

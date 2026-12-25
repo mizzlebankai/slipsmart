@@ -6,6 +6,7 @@ const { createSession, destroySession, requireAuth } = require('../session');
 const firebase = require('../services/firebase');
 
 const router = express.Router();
+const localAuthOnly = process.env.DEMO_MODE !== 'false';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const adminEmails = () =>
@@ -16,7 +17,8 @@ const adminEmails = () =>
 
 async function getTenantUser(userId, tenantId) {
   return db.prepare(
-    `SELECT u.id, u.email, u.name, u.ai_credits, u.is_admin, u.role, u.tenant_id,
+    `SELECT u.id, u.email, u.name, u.ai_credits, u.is_admin, u.role, u.status,
+      u.balance, u.kyc_status, u.tenant_id,
       t.slug AS tenant_slug, t.branding_json
      FROM users u JOIN tenants t ON t.id = u.tenant_id
      WHERE u.id = ? AND u.tenant_id = ?`
@@ -24,7 +26,9 @@ async function getTenantUser(userId, tenantId) {
 }
 
 router.post('/register', async (req, res) => {
-  if (firebase.isConfigured()) return res.status(410).json({ error: 'Use Firebase authentication to create an account.' });
+  if (firebase.isConfigured() && !localAuthOnly) {
+    return res.status(410).json({ error: 'Use Firebase authentication to create an account.' });
+  }
   const { email, name, password } = req.body || {};
   if (!email || !name || !password) {
     return res.status(400).json({ error: 'Name, email and password are all required.' });
@@ -38,7 +42,11 @@ router.post('/register', async (req, res) => {
   const hash = bcrypt.hashSync(String(password), 10);
   const isAdmin = adminEmails().includes(email.toLowerCase()) ? 1 : 0;
   const result = await db
-    .prepare('INSERT INTO users (email, name, password_hash, is_admin, created_at, tenant_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .prepare(
+      `INSERT INTO users
+        (email, name, password_hash, is_admin, status, balance, kyc_status, created_at, tenant_id)
+       VALUES (?, ?, ?, ?, 'pending_payment', 0, 'unverified', ?, ?)`
+    )
     .run(email.toLowerCase(), String(name).trim(), hash, isAdmin, Date.now(), req.tenant.id);
 
   await createSession(res, Number(result.lastInsertRowid));
@@ -77,7 +85,9 @@ router.post('/accept-invite', async (req, res) => {
 });
 
 router.post('/login', async (req, res) => {
-  if (firebase.isConfigured()) return res.status(410).json({ error: 'Use Firebase authentication to log in.' });
+  if (firebase.isConfigured() && !localAuthOnly) {
+    return res.status(410).json({ error: 'Use Firebase authentication to log in.' });
+  }
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Email and password are required.' });
 

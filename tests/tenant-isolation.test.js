@@ -160,7 +160,7 @@ test('tenant A admins cannot read tenant B data through scoped admin or slip rou
 test('tenant path URLs serve tenant pages and scope API requests', async () => {
   const page = await request('/t/alpha-test/ai-odds.html');
   assert.equal(page.response.status, 200);
-  assert.match(page.body, /Upload screenshot/);
+  assert.match(page.body, /Booking Code/);
 
   const { response, body } = await request('/t/alpha-test/api/slips');
   assert.equal(response.status, 200);

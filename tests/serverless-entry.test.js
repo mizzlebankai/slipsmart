@@ -14,9 +14,11 @@ process.env.SUPERADMIN_EMAIL = '';
 process.env.DOTENV_CONFIG_PATH = dotenvPath;
 
 const app = require('../server');
+const db = require('../src/db');
 const { connectRateLimitStore } = require('../src/middleware/rateLimit');
 
 after(() => {
+  db.close();
   fs.rmSync(testDirectory, { recursive: true, force: true });
 });
 

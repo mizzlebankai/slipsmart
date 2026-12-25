@@ -3,260 +3,75 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tenant Admin · SlipSmart</title>
+  <title>Admin · SlipSmart</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="/css/style.css" rel="stylesheet">
 </head>
-<body>
+<body data-page="admin">
   <main class="container py-4">
-    <div id="admin-denied" class="alert alert-danger d-none" role="alert">
-      <i class="bi bi-shield-lock"></i> Tenant administrator access is required.
-    </div>
-
+    <h3>Admin dashboard</h3>
+    <p class="text-secondary">Create matches, run live simulations, add goal events, review KYC and withdrawals.</p>
+    <div id="admin-denied" class="alert alert-danger d-none">Admin access required.</div>
     <div id="admin-app" class="d-none">
-      <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-        <div>
-          <h1 class="h3 mb-1">Tenant dashboard</h1>
-          <p class="text-secondary mb-0">Run your own slips marketplace, manage users and credits, and review tenant activity.</p>
+      <div class="row g-3">
+        <div class="col-lg-6">
+          <div class="card"><div class="card-header">Create match</div><div class="card-body">
+            <form id="match-form" class="row g-2">
+              <div class="col-12"><label class="form-label small text-secondary" for="league-name">League name</label>
+                <div class="input-group">
+                  <input id="league-name" class="form-control" required placeholder="e.g. Premier League">
+                  <button class="btn btn-outline-primary" id="btn-populate-leagues" type="button">Find league</button>
+                </div>
+              </div>
+              <div class="col-12"><label class="form-label small text-secondary" for="league">Matching league / country</label>
+                <select id="league" class="form-select" required disabled>
+                  <option value="">Enter a league name and search</option>
+                </select>
+              </div>
+              <div class="col-6"><label class="form-label small text-secondary">Home team</label>
+                <select id="home-team" class="form-select" required disabled>
+                  <option value="">Select home team</option>
+                </select>
+              </div>
+              <div class="col-6"><label class="form-label small text-secondary">Away team</label>
+                <select id="away-team" class="form-select" required disabled>
+                  <option value="">Select away team</option>
+                </select>
+              </div>
+              <div class="col-6"><div id="home-team-preview" class="small text-secondary">Home emblem</div></div>
+              <div class="col-6"><div id="away-team-preview" class="small text-secondary">Away emblem</div></div>
+              <div class="col-4"><input id="home-odds" class="form-control" type="number" min="100" required placeholder="Home odds ×100"></div>
+              <div class="col-4"><input id="draw-odds" class="form-control" type="number" min="100" required placeholder="Draw ×100"></div>
+              <div class="col-4"><input id="away-odds" class="form-control" type="number" min="100" required placeholder="Away ×100"></div>
+              <div class="col-12"><label class="form-label small text-secondary" for="simulation-target">Expected winner</label>
+                <select id="simulation-target" class="form-select" required>
+                  <option value="home">Home team wins</option>
+                  <option value="draw">Draw</option>
+                  <option value="away">Away team wins</option>
+                </select>
+              </div>
+              <div class="col-12"><label class="form-label small text-secondary">Kickoff</label>
+                <input id="kickoff" class="form-control" type="datetime-local" required></div>
+              <div class="col-12"><button class="btn btn-success" type="submit">Create match</button></div>
+            </form>
+          </div></div>
         </div>
-        <span class="badge text-bg-success" id="tenant-label">Tenant</span>
+        <div class="col-lg-6"><div class="card"><div class="card-header">Live team data</div><div class="card-body">
+            <p class="small text-secondary mb-3">Search by league name, choose the matching country, then select teams. Team emblems appear with the selected teams.</p>
+            <button class="btn btn-outline-primary w-auto mb-2" id="btn-populate-teams">Refresh selected league's teams</button>
+            <div id="data-status" class="small mt-2"></div>
+          </div></div>
+        </div>
+        <div class="col-lg-6"><div class="card"><div class="card-header">Live API match feeds</div><div class="card-body" id="live-feed-list"></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-header">Matches</div><div class="card-body" id="matches-list"></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-header">KYC queue</div><div class="card-body" id="kyc-list"></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-header">Withdrawal queue</div><div class="card-body" id="withdrawal-list"></div></div></div>
+        <div class="col-12"><div class="card"><div class="card-header">Payments and audit</div><div class="card-body" id="audit-list"></div></div></div>
       </div>
-
-      <div id="admin-error" class="alert alert-danger d-none" role="alert"></div>
-      <div id="admin-success" class="alert alert-success d-none" role="status"></div>
-
-      <section class="row g-3 mb-4" aria-label="Tenant dashboard overview">
-        <div class="col-sm-6 col-xl-3">
-          <div class="card h-100"><div class="card-body">
-            <div class="small text-secondary">Sales today</div>
-            <div class="h3 mb-1" id="kpi-sales">—</div>
-            <div class="small text-secondary" id="kpi-sales-count">Loading sales…</div>
-          </div></div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-          <div class="card h-100"><div class="card-body">
-            <div class="small text-secondary">Active slips</div>
-            <div class="h3 mb-1" id="kpi-slips">—</div>
-            <div class="small text-secondary">Available to this tenant</div>
-          </div></div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-          <div class="card h-100"><div class="card-body">
-            <div class="small text-secondary">Users</div>
-            <div class="h3 mb-1" id="kpi-users">—</div>
-            <div class="small text-secondary">Accounts in this tenant</div>
-          </div></div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-          <div class="card h-100"><div class="card-body">
-            <div class="small text-secondary">AI credits remaining</div>
-            <div class="h3 mb-1" id="kpi-credits">—</div>
-            <div class="small text-secondary">Tenant pool and user balances</div>
-          </div></div>
-        </div>
-      </section>
-
-      <ul class="nav nav-pills gap-2 mb-3" id="admin-tabs" role="tablist">
-        <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#slips-panel" type="button">Slips &amp; sales</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#users-panel" type="button">Users</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#transactions-panel" type="button">Transactions</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#ai-panel" type="button">AI usage</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#branding-panel" type="button">Branding</button></li>
-      </ul>
-
-      <div class="tab-content">
-        <section class="tab-pane fade show active" id="slips-panel">
-          <div class="card mb-3">
-            <div class="card-header"><i class="bi bi-plus-circle text-success me-1"></i> Publish a betting slip</div>
-            <div class="card-body">
-              <form id="slip-form" class="row g-3">
-                <div class="col-lg-6">
-                  <label class="form-label" for="slip-title">Title *</label>
-                  <input class="form-control" id="slip-title" maxlength="160" required placeholder="Saturday 10-Fold Mega Slip">
-                </div>
-                <div class="col-md-6 col-lg-3">
-                  <label class="form-label" for="slip-league">League</label>
-                  <input class="form-control" id="slip-league" maxlength="120" placeholder="Premier League">
-                </div>
-                <div class="col-md-6 col-lg-3">
-                  <label class="form-label" for="slip-odds">Combined odds</label>
-                  <input class="form-control" id="slip-odds" maxlength="80" placeholder="12.45">
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label" for="slip-price">Price (GHS) *</label>
-                  <input class="form-control" id="slip-price" type="number" min="0" step="0.01" required placeholder="20.00">
-                </div>
-                <div class="col-md-8">
-                  <label class="form-label" for="slip-description">Short description</label>
-                  <input class="form-control" id="slip-description" maxlength="500" placeholder="Shown on the public slip card">
-                </div>
-                <div class="col-12">
-                  <label class="form-label" for="slip-content">Selections *</label>
-                  <textarea class="form-control" id="slip-content" rows="5" required placeholder="Arsenal vs Chelsea — Over 2.5 @ 1.85"></textarea>
-                </div>
-                <div class="col-12">
-                  <button class="btn btn-success" id="slip-submit" type="submit"><i class="bi bi-upload me-1"></i> Publish slip</button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <div class="card mb-3">
-            <div class="card-header"><i class="bi bi-ticket-perforated text-success me-1"></i> Your tenant’s slips</div>
-            <div class="card-body" id="tenant-slips"><p class="text-secondary small">Loading slips…</p></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header"><i class="bi bi-bag-check text-success me-1"></i> Completed slip sales</div>
-            <div class="card-body">
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead><tr><th>Date</th><th>Slip</th><th>Buyer</th><th>Reference</th><th class="text-end">Amount</th></tr></thead>
-                  <tbody id="sales-table"><tr><td colspan="5" class="text-secondary">Loading sales…</td></tr></tbody>
-                </table>
-              </div>
-              <div class="d-flex justify-content-between align-items-center gap-2">
-                <small class="text-secondary" id="sales-pagination-label"></small>
-                <div class="btn-group btn-group-sm">
-                  <button class="btn btn-outline-light" id="sales-prev" type="button">Previous</button>
-                  <button class="btn btn-outline-light" id="sales-next" type="button">Next</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="tab-pane fade" id="users-panel">
-          <div class="card">
-            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <span><i class="bi bi-people text-success me-1"></i> Tenant users</span>
-              <label class="visually-hidden" for="user-search">Search users</label>
-              <input class="form-control form-control-sm" id="users-search" type="search" placeholder="Search name or email" style="max-width: 18rem">
-            </div>
-            <div class="card-body">
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead><tr><th>User</th><th>Role</th><th>AI credits</th><th>Status</th><th class="text-end">Action</th></tr></thead>
-                  <tbody id="users-table"><tr><td colspan="5" class="text-secondary">Loading users…</td></tr></tbody>
-                </table>
-              </div>
-              <div class="d-flex justify-content-between align-items-center gap-2">
-                <small class="text-secondary" id="users-pagination-label"></small>
-                <div class="btn-group btn-group-sm">
-                  <button class="btn btn-outline-light" id="users-prev" type="button">Previous</button>
-                  <button class="btn btn-outline-light" id="users-next" type="button">Next</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="tab-pane fade" id="transactions-panel">
-          <div class="card">
-            <div class="card-header"><i class="bi bi-journal-text text-success me-1"></i> Tenant transactions</div>
-            <div class="card-body">
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th class="text-end">Amount</th><th class="text-end">Balance after</th></tr></thead>
-                  <tbody id="transactions-table"><tr><td colspan="5" class="text-secondary">Loading transactions…</td></tr></tbody>
-                </table>
-              </div>
-              <div class="d-flex justify-content-between align-items-center gap-2">
-                <small class="text-secondary" id="transactions-pagination-label"></small>
-                <div class="btn-group btn-group-sm">
-                  <button class="btn btn-outline-light" id="transactions-prev" type="button">Previous</button>
-                  <button class="btn btn-outline-light" id="transactions-next" type="button">Next</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="tab-pane fade" id="ai-panel">
-          <div class="row g-3 mb-3">
-            <div class="col-sm-4"><div class="card h-100"><div class="card-body">
-              <div class="small text-secondary">Generations</div><div class="h4 mb-0" id="ai-generations">—</div>
-            </div></div></div>
-            <div class="col-sm-4"><div class="card h-100"><div class="card-body">
-              <div class="small text-secondary">Credits used</div><div class="h4 mb-0" id="ai-credits-used">—</div>
-            </div></div></div>
-            <div class="col-sm-4"><div class="card h-100"><div class="card-body">
-              <div class="small text-secondary">Credits remaining</div><div class="h4 mb-0" id="ai-credits-remaining">—</div>
-            </div></div></div>
-          </div>
-          <div class="card">
-            <div class="card-header"><i class="bi bi-stars text-success me-1"></i> Recent AI generations</div>
-            <div class="card-body">
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead><tr><th>Date</th><th>User</th><th>File</th><th class="text-end">Generation</th></tr></thead>
-                  <tbody id="ai-usage-table"><tr><td colspan="4" class="text-secondary">Loading AI usage…</td></tr></tbody>
-                </table>
-              </div>
-              <div class="d-flex justify-content-between align-items-center gap-2">
-                <small class="text-secondary" id="ai-pagination-label"></small>
-                <div class="btn-group btn-group-sm">
-                  <button class="btn btn-outline-light" id="ai-prev" type="button">Previous</button>
-                  <button class="btn btn-outline-light" id="ai-next" type="button">Next</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="tab-pane fade" id="branding-panel">
-          <div class="card">
-            <div class="card-header"><i class="bi bi-palette text-success me-1"></i> Tenant branding</div>
-            <div class="card-body">
-              <p class="text-secondary small">These settings apply to the tenant’s public experience.</p>
-              <form id="branding-form" class="row g-3">
-                <div class="col-md-6">
-                  <label class="form-label" for="branding-name">Display name</label>
-                  <input class="form-control" id="branding-name" maxlength="100" placeholder="SlipSmart">
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="branding-logo">Logo URL</label>
-                  <input class="form-control" id="branding-logo" type="url" maxlength="2048" placeholder="https://example.com/logo.png">
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="branding-color">Primary color</label>
-                  <input class="form-control form-control-color" id="branding-color" type="color" value="#39e58c" title="Choose primary brand color">
-                </div>
-                <div class="col-12">
-                  <button class="btn btn-success" id="branding-save" type="submit">Save branding</button>
-                  <span id="branding-status" class="small text-secondary ms-2"></span>
-                </div>
-              </form>
-            </div>
-          </div>
-        </section>
-      </div>
+      <div id="admin-message" class="alert alert-info mt-3 d-none"></div>
     </div>
   </main>
-
-  <div class="modal fade" id="allocate-modal" tabindex="-1" aria-labelledby="allocate-title" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <form id="allocate-form">
-          <div class="modal-header">
-            <h2 class="modal-title fs-5" id="allocate-title">Allocate AI credits</h2>
-            <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body">
-            <p class="small text-secondary" id="allocate-user-label"></p>
-            <label class="form-label" for="allocate-credits">Credits to allocate</label>
-            <input class="form-control" id="allocate-credits" type="number" min="1" step="1" required>
-          </div>
-          <div class="modal-footer">
-            <button class="btn btn-outline-light" type="button" data-bs-dismiss="modal">Cancel</button>
-            <button class="btn btn-success" id="allocate-submit" type="submit">Allocate</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
-
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/admin.js"></script>
